@@ -794,6 +794,93 @@ order by orden;
 """
 
 
+HEAD_23 = """-- Prime HR · migración 0036 para pegar en el SQL Editor (después de 22_*.sql).
+-- Entrevistas Presencial y Llamada además de Teams (interviews.platform y interviews.location) y
+-- notas internas de la entrevista (interview_notes), que solo ve el equipo de Prime.
+--
+-- Correr ANTES de desplegar el código nuevo: la ficha ya lee interview_notes.
+-- SE PUEDE CORRER MÁS DE UNA VEZ y no toca datos. Al final sale un checklist: debe decir "ok".
+--
+-- Generado por scripts/build-manual.py a partir de supabase/migrations/0036.
+
+begin;
+
+"""
+
+TAIL_23 = """
+create schema if not exists supabase_migrations;
+create table if not exists supabase_migrations.schema_migrations (version text not null primary key, statements text[], name text);
+insert into supabase_migrations.schema_migrations (version, name) values
+  ('0036', 'interview_modes_notes')
+on conflict (version) do nothing;
+
+commit;
+
+-- ---------------------------------------------------------------------------
+-- Checklist: todas las filas deben decir "ok". Si alguna dice FALTA, mándame la tabla.
+-- ---------------------------------------------------------------------------
+with
+  checks (orden, objeto, ok) as (
+    values
+      (1, 'plataformas Presencial y Llamada',
+          (select count(*) from pg_enum e join pg_type t on t.oid = e.enumtypid
+           where t.typname = 'meeting_platform' and e.enumlabel in ('in_person', 'phone')) = 2),
+      (2, 'interviews.location (dirección)',
+          exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'interviews' and column_name = 'location')),
+      (3, 'tabla interview_notes con RLS',
+          exists (select 1 from pg_class c join pg_namespace n on n.oid = c.relnamespace
+                  where n.nspname = 'public' and c.relname = 'interview_notes' and c.relrowsecurity)),
+      (4, 'notas solo para el equipo de Prime',
+          exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'interview_notes' and policyname = 'interview_notes_all_staff')
+          and (select count(*) from pg_policies where schemaname = 'public' and tablename = 'interview_notes') = 1)
+  )
+select orden, objeto, case when ok then 'ok' else 'FALTA' end as estado
+from checks
+order by orden;
+"""
+
+
+HEAD_22 = """-- Prime HR · migración 0035 para pegar en el SQL Editor (después de 21_*.sql).
+-- Al quitar a alguien de la lista negra, las postulaciones que la lista negra descartó vuelven a
+-- "Nuevo" (solo en vacantes que no estén cerradas). No reabre a nadie que ya se haya quitado antes.
+--
+-- SE PUEDE CORRER MÁS DE UNA VEZ y no toca datos. Al final sale un checklist: debe decir "ok".
+--
+-- Generado por scripts/build-manual.py a partir de supabase/migrations/0035.
+
+begin;
+
+"""
+
+TAIL_22 = """
+create schema if not exists supabase_migrations;
+create table if not exists supabase_migrations.schema_migrations (version text not null primary key, statements text[], name text);
+insert into supabase_migrations.schema_migrations (version, name) values
+  ('0035', 'unblacklist_reopen')
+on conflict (version) do nothing;
+
+commit;
+
+-- ---------------------------------------------------------------------------
+-- Checklist: todas las filas deben decir "ok". Si alguna dice FALTA, mándame la tabla.
+-- ---------------------------------------------------------------------------
+with
+  fn as (select pg_get_functiondef(p.oid) as def from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+         where n.nspname = 'public' and p.proname = 'unblacklist_candidate'),
+  checks (orden, objeto, ok) as (
+    values
+      (1, 'quitar de la lista negra regresa a Nuevo',
+          exists (select 1 from fn where def like '%Quitado de la lista negra%')),
+      (2, 'solo con sesión (sin anónimo)',
+          has_function_privilege('authenticated', 'public.unblacklist_candidate(uuid, text)', 'execute')
+          and not has_function_privilege('anon', 'public.unblacklist_candidate(uuid, text)', 'execute'))
+  )
+select orden, objeto, case when ok then 'ok' else 'FALTA' end as estado
+from checks
+order by orden;
+"""
+
+
 HEAD_21 = """-- Prime HR · migración 0034 para pegar en el SQL Editor (después de 20_*.sql).
 -- Distintivo de contratado: la persona contratada lo lleva en la base (candidates.hired_badge_at)
 -- y se le quita sola al sacarla de Contratado. Los que ya están contratados lo reciben al correrlo.
@@ -970,6 +1057,20 @@ TARGETS = [
         "head": HEAD_21,
         "tail": TAIL_21,
         "expected": {"column": 2, "trigger": 2},
+    },
+    {
+        "out": "22_quitar_lista_negra_a_nuevo.sql",
+        "migrations": ["0035_unblacklist_reopen.sql"],
+        "head": HEAD_22,
+        "tail": TAIL_22,
+        "expected": {},  # solo create or replace function y grants: ya es re-ejecutable
+    },
+    {
+        "out": "23_entrevista_presencial_llamada_notas.sql",
+        "migrations": ["0036_interview_modes_notes.sql"],
+        "head": HEAD_23,
+        "tail": TAIL_23,
+        "expected": {"table": 1, "column": 1, "trigger": 1, "policy": 1},
     },
 ]
 

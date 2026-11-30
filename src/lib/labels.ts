@@ -97,12 +97,21 @@ export const INTERVIEW_TYPE_LABELS: Record<Enums<"interview_type">, string> = {
   client: "Entrevista con cliente",
 };
 
-// Prime solo usa Teams (20 oct 2026): 'meet' y 'zoom' quedan en el enum, pero la migración 0020 pasó todo a Teams.
+// Teams, Presencial o Llamada (0036, 30 nov 2026). 'meet' y 'zoom' quedan en el enum, pero la migración 0020 pasó todo a Teams.
 export const PLATFORM_LABELS: Record<Enums<"meeting_platform">, string> = {
   teams: "Teams",
+  in_person: "Presencial",
+  phone: "Llamada",
   meet: "Teams",
   zoom: "Teams",
 };
+
+/** Las que se eligen al agendar, en este orden. */
+export const INTERVIEW_MODES = ["teams", "in_person", "phone"] as const;
+export type InterviewMode = (typeof INTERVIEW_MODES)[number];
+
+/** Lo que va en el {{4}} de la plantilla de WhatsApp y en la invitación cuando no es por Teams. */
+export const PHONE_INTERVIEW_TEXT = "Te llamaremos a este número a esa hora.";
 
 // Lista negra (solo admin). El reclutador nunca ve el motivo.
 export const BLACKLIST_REASON_LABELS: Record<Enums<"blacklist_reason">, string> = {

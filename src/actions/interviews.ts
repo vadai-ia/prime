@@ -6,7 +6,7 @@ import { z } from "zod";
 import { assertStaff, UnauthorizedError } from "@/lib/dal";
 import { createClient } from "@/lib/supabase/server";
 import { MOCK_PIPELINE as MOCK, MOCK_WRITE_ERROR } from "@/lib/mock";
-import { STAGES } from "@/lib/labels";
+import { INTERVIEW_MODES, STAGES } from "@/lib/labels";
 import { zonedToUtcIso } from "@/lib/domain/time";
 import { after } from "next/server";
 import {
@@ -33,6 +33,8 @@ import { triggerWhatsApp } from "@/lib/whatsapp/trigger";
 // Mi cuenta, el evento siempre se crea en su calendario con reunión de Teams e invita al candidato
 // (si tiene correo), al entrevistador y a Fireflies. Sin Outlook conectado, el enlace se pega a mano. Mover y cancelar siguen al evento con el token del dueño del
 // calendario (interviews.calendar_owner_id), aunque lo haga otra persona.
+// Presencial o Llamada (0036): el evento va sin Teams (presencial, con la dirección como ubicación), sin
+// grabación ni transcripción, y no pide enlace. Las notas internas van en interview_notes (el cliente no las ve).
 
 export type InterviewActionState = { error?: string; ok?: boolean; warning?: string } | undefined;
 
@@ -58,7 +60,7 @@ type EventDetails = { subject: string; bodyHtml: (joinUrl?: string | null) => st
 /** Asunto, cuerpo e invitados del evento. Lee candidato y vacante con la sesión del usuario (RLS). */
 async function eventDetails(
   supabase: Supabase,
-  iv: { application_id: string; type: "prime" | "client"; interviewer_user_id: string | null; owner_id: string },
+  iv: { application_id: string; type: "prime" | "client"; interviewer_user_id: string | null; owner_id: string; platform: string; location: string | null },
 ): Promise<EventDetails> {
   const { data: app } = await supabase.from("applications").select("candidates!applications_candidate_id_fkey(full_name, email), job_profiles(title)").eq("id", iv.application_id).maybeSingle();
   const candidate = app?.candidates;
@@ -78,24 +80,29 @@ async function eventDetails(
     subject: `${kind} · ${title} · ${who}`,
     bodyHtml: (joinUrl) =>
       `<p>Hola ${escapeHtml(who.split(" ")[0])}:</p><p>Te esperamos en tu ${kind.toLowerCase()} para la vacante <b>${escapeHtml(title)}</b>. ` +
-      (joinUrl
-        ? `Únete unos minutos antes con este enlace de Teams (no necesitas cuenta):</p>` +
-          `<p><a href="${escapeHtml(joinUrl)}"><b>Unirse a la reunión de Teams</b></a></p>` +
-          // el enlace también en texto, por si el cliente de correo no muestra el botón
-          `<p style="font-size:12px;color:#525252">Si el botón no abre, copia este enlace en tu navegador:<br>${escapeHtml(joinUrl)}</p>`
-        : `Únete con el enlace de Teams de esta invitación unos minutos antes.</p>`) +
+      (iv.platform === "in_person"
+        ? `Es presencial; te esperamos unos minutos antes en:</p><p><b>${escapeHtml(iv.location ?? "")}</b></p>`
+        : iv.platform === "phone"
+          ? `Es por llamada: te llamaremos al teléfono que registraste a la hora de la cita. Ten tu teléfono a la mano.</p>`
+          : joinUrl
+            ? `Únete unos minutos antes con este enlace de Teams (no necesitas cuenta):</p>` +
+              `<p><a href="${escapeHtml(joinUrl)}"><b>Unirse a la reunión de Teams</b></a></p>` +
+              // el enlace también en texto, por si el cliente de correo no muestra el botón
+              `<p style="font-size:12px;color:#525252">Si el botón no abre, copia este enlace en tu navegador:<br>${escapeHtml(joinUrl)}</p>`
+            : `Únete con el enlace de Teams de esta invitación unos minutos antes.</p>`) +
       `<p>Prime HR Innovation</p>`,
     attendees,
   };
 }
 
-/** Crea el evento de Teams de una entrevista. */
+/** Crea el evento de la entrevista en Outlook: con reunión de Teams, o sin ella si es presencial o por llamada. */
 async function createCalendarEvent(
   supabase: Supabase,
   token: string,
-  iv: { id: string; application_id: string; type: "prime" | "client"; scheduled_at: string; duration_min: number; interviewer_user_id: string | null; owner_id: string },
+  iv: { id: string; application_id: string; type: "prime" | "client"; scheduled_at: string; duration_min: number; interviewer_user_id: string | null; owner_id: string; platform: string; location: string | null },
 ): Promise<{ eventId: string; joinUrl: string | null; recordingWarning?: string }> {
   const details = await eventDetails(supabase, iv);
+  const teams = iv.platform === "teams";
   const event = await createTeamsEvent(token, {
     transactionId: iv.id,
     subject: details.subject,
@@ -103,9 +110,11 @@ async function createCalendarEvent(
     startIso: iv.scheduled_at,
     durationMin: iv.duration_min,
     attendees: details.attendees,
-    inviteFireflies: true,
+    inviteFireflies: teams,
+    online: teams,
+    location: iv.platform === "in_person" ? iv.location : null,
   });
-  return { ...event, recordingWarning: await recordAutomatically(token, event.joinUrl) };
+  return { ...event, recordingWarning: teams ? await recordAutomatically(token, event.joinUrl) : undefined };
 }
 
 /**
@@ -153,6 +162,17 @@ async function queueTranscript(interviewId: string): Promise<void> {
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Fecha no válida");
 const time = z.string().regex(/^\d{2}:\d{2}$/, "Hora no válida");
 const url = z.string().trim().url("El enlace de la reunión no es válido").or(z.literal(""));
+const mode = z.enum(INTERVIEW_MODES, "Elige Teams, Presencial o Llamada").default("teams");
+const location = z.string().trim().max(300, "La dirección es muy larga (máximo 300 caracteres)");
+const notes = z.string().trim().max(4000, "Las notas son muy largas (máximo 4000 caracteres)");
+
+/** Notas internas de la entrevista (solo Prime, tabla interview_notes). Vacías = se borran. */
+async function saveNotes(supabase: Supabase, interviewId: string, text: string, userId: string): Promise<string | null> {
+  const { error } = text
+    ? await supabase.from("interview_notes").upsert({ interview_id: interviewId, notes: text, updated_by: userId })
+    : await supabase.from("interview_notes").delete().eq("interview_id", interviewId);
+  return error?.message ?? null;
+}
 
 /**
  * WhatsApp al candidato en el momento de agendar o reagendar (plantilla confirmacion_entrevista_utility,
@@ -181,6 +201,9 @@ const scheduleSchema = z.object({
   interviewer_user_id: z.string().uuid().or(z.literal("")),
   client_interviewer_name: z.string().trim().max(120),
   advance: z.boolean(),
+  platform: mode,
+  location,
+  notes,
 });
 
 /** Agendar una entrevista Prime o con cliente. Si se pide, mueve la postulación a la etapa de esa entrevista. */
@@ -202,11 +225,17 @@ export async function scheduleInterview(_prev: InterviewActionState, formData: F
     interviewer_user_id: formData.get("interviewer_user_id") ?? "",
     client_interviewer_name: formData.get("client_interviewer_name") ?? "",
     advance: formData.get("advance") === "on",
+    platform: formData.get("platform") || undefined,
+    location: formData.get("location") ?? "",
+    notes: formData.get("notes") ?? "",
   });
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Datos no válidos" };
   const d = parsed.data;
   const scheduledAt = zonedToUtcIso(d.date, d.time);
   if (!scheduledAt) return { error: "Fecha u hora no válida" };
+  const teams = d.platform === "teams";
+  const place = d.platform === "in_person" ? d.location || null : null;
+  if (d.platform === "in_person" && !place) return { error: "Escribe la dirección de la entrevista presencial." };
 
   const supabase = await createClient();
   const { data: application } = await supabase.from("applications").select("id, stage").eq("id", d.application_id).maybeSingle();
@@ -215,8 +244,8 @@ export async function scheduleInterview(_prev: InterviewActionState, formData: F
   const interviewId = randomUUID();
   const interviewerId = d.type === "prime" ? d.interviewer_user_id || session.userId : null;
 
-  // Outlook conectado: el evento de Teams lo crea el sistema (un enlace pegado se ignora)
-  let meetingUrl = d.meeting_url || null;
+  // Outlook conectado: el evento lo crea el sistema, con Teams si es por Teams (un enlace pegado se ignora)
+  let meetingUrl = teams ? d.meeting_url || null : null;
   let eventId: string | null = null;
   let token: string | null = null;
   let recordingWarning: string | undefined;
@@ -231,6 +260,8 @@ export async function scheduleInterview(_prev: InterviewActionState, formData: F
         duration_min: d.duration_min,
         interviewer_user_id: interviewerId,
         owner_id: session.userId,
+        platform: d.platform,
+        location: place,
       });
       eventId = event.eventId;
       meetingUrl = event.joinUrl;
@@ -240,9 +271,9 @@ export async function scheduleInterview(_prev: InterviewActionState, formData: F
     return { error: `No se pudo crear la entrevista en Outlook: ${graphMessage(e)} Si sigue fallando, desconecta Outlook en Mi cuenta y agenda pegando el enlace de Teams.` };
   }
   // Sin Outlook, sin enlace el candidato no puede entrar y el recordatorio de WhatsApp no tiene qué mandarle.
-  if (!meetingUrl && !eventId) return { error: "Pega el enlace de Teams de la reunión (o conecta tu Outlook en Mi cuenta para que se genere solo)." };
+  if (teams && !meetingUrl && !eventId) return { error: "Pega el enlace de Teams de la reunión (o conecta tu Outlook en Mi cuenta para que se genere solo)." };
   // Con Outlook, el evento ya existe: se guarda igual y se avisa. El recordatorio vuelve a pedir el enlace al evento.
-  if (!meetingUrl && token) {
+  if (teams && !meetingUrl && token) {
     const allowed = await teamsAllowedInCalendar(token);
     const why =
       allowed === false
@@ -258,7 +289,8 @@ export async function scheduleInterview(_prev: InterviewActionState, formData: F
     status: "scheduled",
     scheduled_at: scheduledAt,
     duration_min: d.duration_min,
-    platform: "teams",
+    platform: d.platform,
+    location: place,
     meeting_url: meetingUrl,
     calendar_event_id: eventId,
     calendar_owner_id: session.userId,
@@ -269,6 +301,10 @@ export async function scheduleInterview(_prev: InterviewActionState, formData: F
     // que no quede un evento huérfano en el calendario
     if (token && eventId) await cancelEvent(token, eventId, "Se canceló al agendar.").catch(() => undefined);
     return { error: error.message };
+  }
+  if (d.notes) {
+    const notesError = await saveNotes(supabase, interviewId, d.notes, session.userId);
+    if (notesError) recordingWarning = [recordingWarning, `La entrevista quedó agendada, pero no se guardaron las notas: ${notesError}`].filter(Boolean).join(" ");
   }
   await confirmByWhatsApp({ id: interviewId, scheduled_at: scheduledAt });
   // Solo con Outlook conectado: el correo sale de su buzón
@@ -283,7 +319,7 @@ export async function scheduleInterview(_prev: InterviewActionState, formData: F
   return { ...done(application.id), warning: recordingWarning };
 }
 
-const rescheduleSchema = z.object({ application_id: z.string().uuid(), interview_id: z.string().uuid(), date, time, meeting_url: url });
+const rescheduleSchema = z.object({ application_id: z.string().uuid(), interview_id: z.string().uuid(), date, time, meeting_url: url, location });
 
 /** Reagendar: nueva fecha y hora (y enlace, si cambió). La entrevista vuelve a "Agendada". */
 export async function rescheduleInterview(_prev: InterviewActionState, formData: FormData): Promise<InterviewActionState> {
@@ -299,6 +335,7 @@ export async function rescheduleInterview(_prev: InterviewActionState, formData:
     date: formData.get("date"),
     time: formData.get("time"),
     meeting_url: formData.get("meeting_url") ?? "",
+    location: formData.get("location") ?? "",
   });
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Datos no válidos" };
   const d = parsed.data;
@@ -306,12 +343,17 @@ export async function rescheduleInterview(_prev: InterviewActionState, formData:
   if (!scheduledAt) return { error: "Fecha u hora no válida" };
 
   const supabase = await createClient();
-  const { data: current } = await supabase
+  const { data: found } = await supabase
     .from("interviews")
-    .select("id, application_id, type, status, duration_min, meeting_url, calendar_event_id, calendar_owner_id, interviewer_user_id")
+    .select("id, application_id, type, status, duration_min, meeting_url, calendar_event_id, calendar_owner_id, interviewer_user_id, platform, location")
     .eq("id", d.interview_id)
     .maybeSingle();
-  if (!current) return { error: "Entrevista no encontrada" };
+  if (!found) return { error: "Entrevista no encontrada" };
+  const teams = found.platform !== "in_person" && found.platform !== "phone";
+  // Presencial: la dirección se puede corregir al reagendar (y va en el evento y la invitación).
+  const place = found.platform === "in_person" ? d.location || found.location : null;
+  if (found.platform === "in_person" && !place) return { error: "Escribe la dirección de la entrevista presencial." };
+  const current = { ...found, location: place };
 
   // Mover el evento en el Outlook de quien la agendó; si se había cancelado (Outlook lo borra), se crea otro
   let calendar: { calendar_event_id?: string; meeting_url?: string } = {};
@@ -332,12 +374,14 @@ export async function rescheduleInterview(_prev: InterviewActionState, formData:
             duration_min: current.duration_min,
             interviewer_user_id: current.interviewer_user_id,
             owner_id: ownerId,
+            platform: current.platform,
+            location: place,
           });
           calendar = { calendar_event_id: event.eventId, ...(event.joinUrl ? { meeting_url: event.joinUrl } : {}) };
           warning = event.recordingWarning;
           // La invitación nueva sale sin el enlace en el cuerpo (Teams lo genera después de crear el evento):
           // se reescribe el cuerpo con el enlace para que el correo que reciben los invitados lo traiga.
-          const joinUrl = event.joinUrl ?? (d.meeting_url || null);
+          const joinUrl = teams ? event.joinUrl ?? (d.meeting_url || null) : null;
           if (joinUrl) {
             const details = await eventDetails(supabase, { ...current, owner_id: ownerId });
             await moveEvent(token, event.eventId, scheduledAt, current.duration_min, details.bodyHtml(joinUrl)).catch((e) =>
@@ -351,9 +395,9 @@ export async function rescheduleInterview(_prev: InterviewActionState, formData:
           const move = async () => {
             // La actualización a los invitados lleva el enlace de Teams en el cuerpo (si no, puede llegar sin él).
             // Orden: el guardado, el que tenga el evento en Outlook y, si el evento se quedó sin Teams, el pegado aquí.
-            const joinUrl = current.meeting_url ?? (await getEventJoinUrl(token, eventId)) ?? (d.meeting_url || null);
+            const joinUrl = teams ? (current.meeting_url ?? (await getEventJoinUrl(token, eventId)) ?? (d.meeting_url || null)) : null;
             const details = await eventDetails(supabase, { ...current, owner_id: ownerId });
-            await moveEvent(token, eventId, scheduledAt, current.duration_min, details.bodyHtml(joinUrl));
+            await moveEvent(token, eventId, scheduledAt, current.duration_min, details.bodyHtml(joinUrl), place);
             if (joinUrl && !current.meeting_url) calendar = { meeting_url: joinUrl };
           };
           await move().catch((e) => {
@@ -370,7 +414,13 @@ export async function rescheduleInterview(_prev: InterviewActionState, formData:
   const { data, error } = await supabase
     .from("interviews")
     // El enlace pegado vale si no hay evento de Outlook o si el evento se quedó sin enlace; el de Outlook (calendar) manda.
-    .update({ scheduled_at: scheduledAt, status: "scheduled", ...(d.meeting_url && (!current.calendar_event_id || !current.meeting_url) ? { meeting_url: d.meeting_url } : {}), ...calendar })
+    .update({
+      scheduled_at: scheduledAt,
+      status: "scheduled",
+      ...(teams && d.meeting_url && (!current.calendar_event_id || !current.meeting_url) ? { meeting_url: d.meeting_url } : {}),
+      ...(place ? { location: place } : {}),
+      ...calendar,
+    })
     .eq("id", d.interview_id)
     .select("id")
     .maybeSingle();
@@ -424,11 +474,36 @@ export async function setInterviewStatus(_prev: InterviewActionState, formData: 
   }
 
   const notes = d.status === "completed" ? { summary: d.summary || null, score: d.score === "" ? null : d.score } : {};
-  const { data, error } = await supabase.from("interviews").update({ status: d.status, ...notes }).eq("id", d.interview_id).select("id").maybeSingle();
+  const { data, error } = await supabase.from("interviews").update({ status: d.status, ...notes }).eq("id", d.interview_id).select("id, platform").maybeSingle();
   if (error) return { error: error.message };
   if (!data) return { error: "Entrevista no encontrada" };
-  if (d.status === "completed") await queueTranscript(d.interview_id);
+  // Solo las de Teams tienen grabación que traer
+  if (d.status === "completed" && data.platform === "teams") await queueTranscript(d.interview_id);
   return { ...done(d.application_id), warning };
+}
+
+const notesSchema = z.object({ application_id: z.string().uuid(), interview_id: z.string().uuid(), notes });
+
+/** Notas internas de la entrevista (solo Prime). RLS decide quién: admin o quien ve la postulación. */
+export async function saveInterviewNotes(_prev: InterviewActionState, formData: FormData): Promise<InterviewActionState> {
+  let session;
+  try {
+    session = await assertStaff();
+  } catch (e) {
+    return { error: e instanceof UnauthorizedError ? e.message : "No autorizado" };
+  }
+  if (MOCK) return { error: MOCK_WRITE_ERROR };
+  const parsed = notesSchema.safeParse({ application_id: formData.get("application_id"), interview_id: formData.get("interview_id"), notes: formData.get("notes") ?? "" });
+  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Datos no válidos" };
+  const d = parsed.data;
+
+  const supabase = await createClient();
+  const { data: iv } = await supabase.from("interviews").select("id").eq("id", d.interview_id).eq("application_id", d.application_id).maybeSingle();
+  if (!iv) return { error: "Entrevista no encontrada" };
+  const error = await saveNotes(supabase, iv.id, d.notes, session.userId);
+  if (error) return { error };
+  revalidatePath(`/candidatos/${d.application_id}`);
+  return { ok: true };
 }
 
 const transcriptSchema = z.object({ application_id: z.string().uuid(), interview_id: z.string().uuid() });

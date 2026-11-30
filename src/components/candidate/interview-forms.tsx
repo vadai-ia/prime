@@ -1,19 +1,57 @@
 "use client";
 
 import { useActionState, useState } from "react";
-import { CalendarPlus } from "lucide-react";
-import { fetchTranscriptNow, rescheduleInterview, scheduleInterview, setInterviewStatus } from "@/actions/interviews";
+import { CalendarPlus, MapPin, Phone, Video } from "lucide-react";
+import { fetchTranscriptNow, rescheduleInterview, saveInterviewNotes, scheduleInterview, setInterviewStatus } from "@/actions/interviews";
 import { alertErrorClass, buttonPrimaryClass, inputClass, labelClass } from "@/components/ui/form";
 import type { Enums } from "@/lib/db/types";
+import { INTERVIEW_MODES, PLATFORM_LABELS, type InterviewMode } from "@/lib/labels";
+
+const MODE_ICON = { teams: Video, in_person: MapPin, phone: Phone } as const;
+
+/** Teams, Presencial o Llamada: botones de una sola opción; el valor viaja en el input oculto "platform". */
+function ModePicker({ value, onChange }: { value: InterviewMode; onChange: (m: InterviewMode) => void }) {
+  return (
+    <div className="sm:col-span-2 lg:col-span-4">
+      <span className="text-sm font-medium text-ink">Modalidad</span>
+      <input type="hidden" name="platform" value={value} />
+      <div role="radiogroup" aria-label="Modalidad" className="mt-1.5 flex flex-wrap gap-2">
+        {INTERVIEW_MODES.map((m) => {
+          const Icon = MODE_ICON[m];
+          const on = m === value;
+          return (
+            <button
+              key={m}
+              type="button"
+              role="radio"
+              aria-checked={on}
+              onClick={() => onChange(m)}
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-sm font-medium transition ${on ? "border-forest bg-mint text-forest" : "border-line bg-surface text-ink hover:bg-canvas"}`}
+            >
+              <Icon className="h-4 w-4" aria-hidden />
+              {PLATFORM_LABELS[m]}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+const NOTES_PLACEHOLDER = "Solo las ve el equipo de Prime: qué preguntar, qué revisar, acuerdos con el cliente.";
 
 export type StaffOption = { id: string; full_name: string };
 
 const smallButton = "rounded-lg border border-line bg-surface px-3 py-1.5 text-xs font-medium text-ink transition hover:bg-canvas disabled:opacity-60";
 
-/** Agendar entrevista Prime o con cliente, siempre por Teams. Con Outlook conectado (Mi cuenta) el enlace lo genera el sistema; si no, se pega a mano. */
+/**
+ * Agendar entrevista Prime o con cliente, por Teams, presencial o por llamada. Con Outlook conectado (Mi
+ * cuenta) el evento lo crea el sistema (con Teams solo si es por Teams); sin Outlook, el enlace de Teams se pega a mano.
+ */
 export function ScheduleInterviewForm({ applicationId, staff, currentUserId, defaultType, open = false, outlookConnected }: { applicationId: string; staff: StaffOption[]; currentUserId: string; defaultType: Enums<"interview_type">; open?: boolean; outlookConnected: boolean }) {
   const [state, action, pending] = useActionState(scheduleInterview, undefined);
   const [type, setType] = useState<Enums<"interview_type">>(defaultType);
+  const [mode, setMode] = useState<InterviewMode>("teams");
 
   return (
     <details open={open} className="rounded-card border border-line bg-surface shadow-sm">
@@ -22,6 +60,7 @@ export function ScheduleInterviewForm({ applicationId, staff, currentUserId, def
       </summary>
       <form action={action} className="grid gap-4 border-t border-line px-5 py-4 sm:grid-cols-2 lg:grid-cols-4">
         <input type="hidden" name="application_id" value={applicationId} />
+        <ModePicker value={mode} onChange={setMode} />
         <label className={labelClass}>
           Tipo
           <select name="type" value={type} onChange={(e) => setType(e.target.value as Enums<"interview_type">)} className={inputClass}>
@@ -41,7 +80,19 @@ export function ScheduleInterviewForm({ applicationId, staff, currentUserId, def
           Duración (min)
           <input name="duration_min" type="number" min={10} max={240} step={5} defaultValue={30} className={inputClass} />
         </label>
-        {outlookConnected ? (
+        {mode === "in_person" ? (
+          <label className={`${labelClass} sm:col-span-2 lg:col-span-3`}>
+            Dirección
+            <input name="location" type="text" required maxLength={300} placeholder="Calle, número, colonia, ciudad (y piso u oficina)" className={inputClass} />
+            <span className="mt-1 block text-xs font-normal text-ink-faint">
+              {outlookConnected ? "Se crea en tu Outlook sin Teams, con esta dirección, y se invita al candidato (si tiene correo)." : "La dirección le llega al candidato por WhatsApp."}
+            </span>
+          </label>
+        ) : mode === "phone" ? (
+          <p className="rounded-lg bg-mint px-3 py-2 text-sm text-forest sm:col-span-2 lg:col-span-3">
+            Se le avisa al candidato que le llamarán a su teléfono a esa hora.{outlookConnected ? " Queda en tu Outlook sin Teams." : ""}
+          </p>
+        ) : outlookConnected ? (
           <p className="rounded-lg bg-mint px-3 py-2 text-sm text-forest sm:col-span-2 lg:col-span-3">
             Se crea en tu Outlook con enlace de Teams y se invita al candidato (si tiene correo). Teams la graba y transcribe, y la transcripción llega a esta ficha.
           </p>
@@ -76,6 +127,10 @@ export function ScheduleInterviewForm({ applicationId, staff, currentUserId, def
             <input name="client_interviewer_name" type="text" maxLength={120} placeholder="Nombre y puesto" className={inputClass} />
           </label>
         )}
+        <label className={`${labelClass} sm:col-span-2 lg:col-span-4`}>
+          Notas internas <span className="font-normal text-ink-faint">(opcional)</span>
+          <textarea name="notes" rows={2} maxLength={4000} placeholder={NOTES_PLACEHOLDER} className={inputClass} />
+        </label>
         <label className="flex items-center gap-2 text-sm text-ink sm:col-span-2 lg:col-span-3">
           <input name="advance" type="checkbox" defaultChecked className="h-4 w-4 rounded border-line accent-forest" />
           Mover al candidato a la etapa {type === "prime" ? "Entrevista Prime" : "Entrevista con cliente"} si va antes
@@ -100,11 +155,22 @@ export function ScheduleInterviewForm({ applicationId, staff, currentUserId, def
   );
 }
 
-type InterviewSnapshot = { id: string; status: Enums<"interview_status">; date: string; time: string; meetingUrl: string | null; summary: string | null; score: number | null };
+type InterviewSnapshot = {
+  id: string;
+  status: Enums<"interview_status">;
+  date: string;
+  time: string;
+  meetingUrl: string | null;
+  summary: string | null;
+  score: number | null;
+  platform: Enums<"meeting_platform">;
+  location: string | null;
+  notes: string | null;
+};
 
 /** Reagendar, confirmar, cancelar, marcar que no se presentó, o cerrar como realizada con notas y calificación. */
 export function InterviewActions({ applicationId, interview: iv }: { applicationId: string; interview: InterviewSnapshot }) {
-  const [panel, setPanel] = useState<"none" | "reschedule" | "notes">("none");
+  const [panel, setPanel] = useState<"none" | "reschedule" | "notes" | "internal">("none");
   // al guardar bien se cierra el panel; la tarjeta ya viene con los datos nuevos
   const closing =
     <S extends { ok?: boolean } | undefined>(fn: (prev: S, fd: FormData) => Promise<S>) =>
@@ -115,11 +181,12 @@ export function InterviewActions({ applicationId, interview: iv }: { application
     };
   const [reState, reAction, rePending] = useActionState(closing(rescheduleInterview), undefined);
   const [stState, stAction, stPending] = useActionState(closing(setInterviewStatus), undefined);
+  const [inState, inAction, inPending] = useActionState(closing(saveInterviewNotes), undefined);
 
   const live = iv.status === "scheduled" || iv.status === "confirmed";
   const canReschedule = live || iv.status === "no_show" || iv.status === "cancelled";
+  // grabada, transcrita o analizada: el cierre ya es de Teams y la IA; las notas internas siempre se pueden editar
   const canNote = live || iv.status === "completed";
-  if (!canReschedule && !canNote) return null; // grabada, transcrita o analizada: ya es de Teams y la IA
 
   const ids = (
     <>
@@ -138,9 +205,12 @@ export function InterviewActions({ applicationId, interview: iv }: { application
         )}
         {canNote && (
           <button type="button" onClick={() => setPanel(panel === "notes" ? "none" : "notes")} className={smallButton}>
-            {iv.status === "completed" ? "Editar notas" : "Marcar realizada"}
+            {iv.status === "completed" ? "Editar resultado" : "Marcar realizada"}
           </button>
         )}
+        <button type="button" onClick={() => setPanel(panel === "internal" ? "none" : "internal")} className={smallButton}>
+          {iv.notes ? "Editar notas internas" : "Agregar notas internas"}
+        </button>
         {live && (
           <form action={stAction} className="flex flex-wrap gap-2">
             {ids}
@@ -172,10 +242,19 @@ export function InterviewActions({ applicationId, interview: iv }: { application
             Nueva hora
             <input name="time" type="time" required step={300} defaultValue={iv.time} className={inputClass} />
           </label>
-          <label className={labelClass}>
-            {iv.meetingUrl ? "Enlace (si cambió)" : "Enlace de Teams (falta)"}
-            <input name="meeting_url" type="url" defaultValue={iv.meetingUrl ?? ""} placeholder="https://teams.microsoft.com/…" className={inputClass} />
-          </label>
+          {iv.platform === "in_person" ? (
+            <label className={labelClass}>
+              Dirección
+              <input name="location" type="text" required maxLength={300} defaultValue={iv.location ?? ""} className={inputClass} />
+            </label>
+          ) : iv.platform === "phone" ? (
+            <p className="self-end pb-2 text-xs text-ink-faint">Por llamada: no lleva enlace.</p>
+          ) : (
+            <label className={labelClass}>
+              {iv.meetingUrl ? "Enlace (si cambió)" : "Enlace de Teams (falta)"}
+              <input name="meeting_url" type="url" defaultValue={iv.meetingUrl ?? ""} placeholder="https://teams.microsoft.com/…" className={inputClass} />
+            </label>
+          )}
           <div className="flex items-end">
             <button type="submit" disabled={rePending} className={`${buttonPrimaryClass} mt-0 w-auto`}>
               {rePending ? "Guardando…" : "Guardar nueva fecha"}
@@ -204,9 +283,25 @@ export function InterviewActions({ applicationId, interview: iv }: { application
         </form>
       )}
 
-      {(reState?.error || stState?.error) && (
+      {panel === "internal" && (
+        <form action={inAction} className="grid gap-3 sm:grid-cols-4">
+          {ids}
+          <label className={`${labelClass} sm:col-span-3`}>
+            Notas internas
+            <textarea name="notes" rows={3} maxLength={4000} defaultValue={iv.notes ?? ""} placeholder={NOTES_PLACEHOLDER} className={inputClass} />
+            <span className="mt-1 block text-xs font-normal text-ink-faint">Solo el equipo de Prime. El cliente y el candidato no las ven. Déjalas vacías para borrarlas.</span>
+          </label>
+          <div className="flex items-end">
+            <button type="submit" disabled={inPending} className={`${buttonPrimaryClass} mt-0 w-auto`}>
+              {inPending ? "Guardando…" : "Guardar notas"}
+            </button>
+          </div>
+        </form>
+      )}
+
+      {(reState?.error || stState?.error || inState?.error) && (
         <p role="alert" className={alertErrorClass}>
-          {reState?.error ?? stState?.error}
+          {reState?.error ?? stState?.error ?? inState?.error}
         </p>
       )}
       {(reState?.warning || stState?.warning) && (

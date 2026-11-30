@@ -2,6 +2,7 @@ import "server-only";
 import type { createAdminClient } from "@/lib/supabase/admin";
 import { getAccessToken, MicrosoftGraphError, outlookMailEnabled, sendMail } from "@/lib/integrations/microsoft-graph";
 import { fmtDateLong, fmtPhone, fmtTime } from "@/lib/format";
+import { PLATFORM_LABELS } from "@/lib/labels";
 
 // Confirmación de entrevista agendada (plan §12.26): un correo a quien agendó, desde su propio Outlook,
 // con fecha, hora, candidato, vacante, cliente y enlace de Teams. Lo encola scheduleInterview y corre
@@ -27,7 +28,7 @@ export async function sendInterviewConfirmation(admin: Admin, interviewId: strin
   const { data: iv, error } = await admin
     .from("interviews")
     .select(
-      "id, type, status, scheduled_at, duration_min, meeting_url, calendar_owner_id, client_interviewer_name, interviewer:users!interviews_interviewer_user_id_fkey(full_name), applications(id, candidates!applications_candidate_id_fkey(full_name, phone_e164), job_profiles(title, clients(name)))",
+      "id, type, status, scheduled_at, duration_min, meeting_url, platform, location, calendar_owner_id, client_interviewer_name, interviewer:users!interviews_interviewer_user_id_fkey(full_name), applications(id, candidates!applications_candidate_id_fkey(full_name, phone_e164), job_profiles(title, clients(name)))",
     )
     .eq("id", interviewId)
     .maybeSingle();
@@ -53,6 +54,8 @@ export async function sendInterviewConfirmation(admin: Admin, interviewId: strin
     ["Vacante", client ? `${title} · ${client}` : title],
     ["Cuándo", `${when} (${iv.duration_min} min)`],
     ...(interviewer ? ([["Entrevista", interviewer]] as [string, string][]) : []),
+    ["Modalidad", PLATFORM_LABELS[iv.platform] ?? "Teams"],
+    ...(iv.platform === "in_person" && iv.location ? ([["Dirección", iv.location]] as [string, string][]) : []),
   ];
   const html =
     `<p>Hola ${escapeHtml((owner.full_name ?? "").split(" ")[0] || "")}:</p>` +
@@ -60,7 +63,7 @@ export async function sendInterviewConfirmation(admin: Admin, interviewId: strin
     `<table cellpadding="4" cellspacing="0" style="border-collapse:collapse;font-size:14px">` +
     rows.map(([k, v]) => `<tr><td style="color:#525252;padding-right:12px">${k}</td><td><b>${escapeHtml(v)}</b></td></tr>`).join("") +
     `</table>` +
-    (iv.meeting_url ? `<p><a href="${escapeHtml(iv.meeting_url)}">Unirse a la reunión de Teams</a></p>` : "") +
+    (iv.platform === "teams" && iv.meeting_url ? `<p><a href="${escapeHtml(iv.meeting_url)}">Unirse a la reunión de Teams</a></p>` : "") +
     (app?.id ? `<p><a href="${appUrl()}/candidatos/${app.id}">Abrir la ficha del candidato</a></p>` : "") +
     `<p style="color:#525252;font-size:12px">Correo automático de Prime HR Innovation.</p>`;
 

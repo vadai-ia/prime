@@ -742,7 +742,7 @@ Prime usa Microsoft 365 (Outlook clásico y New Outlook, Teams). Sustituye a Goo
 - **Solo admin** (`view_blacklist`): la ve, agrega y quita. El reclutador y el cliente no ven la lista ni el motivo.
 - **Tabla `candidate_blacklist`**: candidato, copia de nombre, teléfono, CURP y correo (por si cambian o se borra el candidato), motivo (`blacklist_reason`: robo o faltante, abandono sin aviso, documentos falsos, mala conducta, otro), nota, quién y cuándo; al quitarla, `removed_at`, quién y por qué. RLS: solo lectura para admin; se escribe solo con las RPC `blacklist_candidate` y `unblacklist_candidate`.
 - **La base impide postularla:** trigger `applications_block_blacklisted` rechaza cualquier postulación nueva (alta manual, carga masiva, WhatsApp, service role) si coincide candidato, teléfono, CURP o correo. Error `candidate_blacklisted`.
-- **Al agregarla** se descartan sus postulaciones abiertas con motivo neutro "Descartado por administración"; las contrataciones no se tocan. Quitarla no reabre nada.
+- **Al agregarla** se descartan sus postulaciones abiertas con motivo neutro "Descartado por administración"; las contrataciones no se tocan. **Al quitarla** (0035, pedido el 30 nov 2026; archivo manual `22_quitar_lista_negra_a_nuevo.sql`) las postulaciones que descartó la lista negra regresan a **Nuevo** con motivo "Quitado de la lista negra", solo en vacantes que no estén cerradas; las descartadas por otro motivo y las de vacantes cerradas siguen en Descartado.
 - **Alta de candidato:** `is_blacklisted(teléfono, correo)` responde sí o no antes de crear nada. Al reclutador: "No se puede registrar a esta persona. Consulta con tu administrador."; al admin le dice que está en la lista.
 - **Pantallas:** Candidatos → **Lista negra** (vigentes y, con `?historial=1`, las quitadas) y en la ficha del candidato, para admin, "Agregar a lista negra" o el aviso con motivo y "Quitar de la lista negra".
 - Pruebas en `scripts/rls-lite/blacklist.test.mjs`; archivo manual `09_lista_negra.sql`.
@@ -969,3 +969,13 @@ Decidido con el usuario el 27 nov: no se usa Resend. Los tres reportes (diario i
 - Graph no devuelve id del mensaje: `report_runs.resend_message_id` guarda `outlook:<buzón>:<hora>`.
 - Sin migración.
 
+
+### 12.30 Entrevistas presenciales y por llamada, notas internas, migración 0036 (30 de noviembre de 2026)
+
+Pedido por el usuario el 30 nov: no todas las entrevistas son por Teams.
+
+- **Modalidad al agendar:** botones Teams, Presencial o Llamada (`interviews.platform`, valores nuevos `in_person` y `phone`). Teams sigue igual. Presencial pide **dirección** (`interviews.location`, obligatoria, se puede corregir al reagendar). Llamada no pide enlace ni dirección.
+- **Outlook:** con Outlook conectado, presencial y llamada también crean el evento e invitan al candidato, pero **sin reunión de Teams** (`createTeamsEvent` con `online: false`); la presencial lleva la dirección como ubicación. Sin grabación, sin Fireflies y sin transcripción (`queueTranscript` solo para Teams).
+- **WhatsApp:** la misma plantilla `confirmacion_entrevista_utility` (decidido con el usuario). En {{4}} va el enlace de Teams, "Presencial en <dirección>" o "Te llamaremos a este número a esa hora." (`PHONE_INTERVIEW_TEXT`). Si una presencial no tiene dirección, la tarea falla sin reintentar y lo dice.
+- **Notas internas:** tabla `interview_notes` (una por entrevista), solo staff con acceso a la postulación (`app.can_access_application`). Van aparte porque el cliente lee la fila completa de `interviews`. Se capturan al agendar y con "Agregar/Editar notas internas" en cada entrevista; vacías se borran. El resultado de la entrevista (`summary` y `score`, botón "Editar resultado") no cambia.
+- Pruebas en `scripts/rls-lite/interview-notes.test.mjs`; archivo manual `23_entrevista_presencial_llamada_notas.sql`.

@@ -80,6 +80,7 @@ export async function getApplicationDetail(applicationId: string): Promise<Appli
       conversation: conv ? { ...conv, messages: mock.waMessages.filter((m) => m.conversation_id === conv.id).sort((a, b) => a.created_at.localeCompare(b.created_at)) } : null,
       interviews: mock.interviews.filter((i) => i.application_id === applicationId).sort((a, b) => (a.scheduled_at ?? "").localeCompare(b.scheduled_at ?? "")),
       transcripts: [],
+      interviewNotes: [],
       psych: mock.psychTests.filter((t) => t.application_id === applicationId).sort((a, b) => b.created_at.localeCompare(a.created_at))[0] ?? null,
       documents: withTypes(mock.candidateDocuments.filter((d) => d.candidate_id === candidate.id), mock.documentTypes),
       documentTypes: mock.documentTypes,
@@ -108,7 +109,13 @@ export async function getApplicationDetail(applicationId: string): Promise<Appli
   if (candidate.error) throw candidate.error;
 
   const interviewIds = (interviews.data ?? []).map((i) => i.id);
-  const transcripts = interviewIds.length ? await supabase.from("interview_transcripts").select("*").in("interview_id", interviewIds) : { data: [] };
+  const [transcripts, interviewNotes] = interviewIds.length
+    ? await Promise.all([
+        supabase.from("interview_transcripts").select("*").in("interview_id", interviewIds),
+        // Notas internas (0036): solo staff por RLS
+        supabase.from("interview_notes").select("*").in("interview_id", interviewIds),
+      ])
+    : [{ data: [] }, { data: [] }];
 
   let messages: ApplicationDetail["conversation"] = null;
   if (conv.data) {
@@ -125,6 +132,7 @@ export async function getApplicationDetail(applicationId: string): Promise<Appli
     conversation: messages,
     interviews: interviews.data ?? [],
     transcripts: transcripts.data ?? [],
+    interviewNotes: interviewNotes.data ?? [],
     psych: psych.data ?? null,
     documents: withTypes(docs.data ?? [], docTypes.data ?? []),
     documentTypes: docTypes.data ?? [],

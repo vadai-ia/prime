@@ -98,7 +98,7 @@ function mkApplication(p: Partial<Application> & Pick<Application, "id" | "candi
 }
 function mkInterview(p: Partial<Interview> & Pick<Interview, "id" | "application_id" | "type">): Interview {
   return {
-    status: "scheduled", scheduled_at: inDays(1), duration_min: 30, platform: "teams", meeting_url: "https://teams.microsoft.com/l/meetup-join/demo-abc", calendar_event_id: null,
+    status: "scheduled", scheduled_at: inDays(1), duration_min: 30, platform: "teams", location: null, meeting_url: "https://teams.microsoft.com/l/meetup-join/demo-abc", calendar_event_id: null,
     calendar_owner_id: "u-roberto", interviewer_user_id: "u-roberto", client_interviewer_name: null, fireflies_meeting_id: null, summary: null, score: null,
     findings: null, analyzed_at: null, analysis_version: null, ai_run_id: null, created_at: daysAgo(5), updated_at: daysAgo(1), ...p,
   };

@@ -107,6 +107,12 @@ async function attachCv(uploadPath: string, candidateId: string): Promise<{ cv_f
   return { cv_file_path: error ? uploadPath : finalPath, cv_text: cvText };
 }
 
+/** Borra un CV de Storage. Si falla solo queda el archivo huérfano; no detiene nada. */
+async function removeCv(path: string) {
+  const { error } = await createAdminClient().storage.from(BUCKET).remove([path]);
+  if (error) console.error("cv remove", path, error.message);
+}
+
 export type CandidateFormState = { error?: string } | undefined;
 
 const CHANNELS = Object.keys(CHANNEL_LABELS) as [Enums<"source_channel">, ...Enums<"source_channel">[]];
@@ -317,6 +323,8 @@ const editSchema = z.object({
   rfc: z.string().transform(upper).refine((v) => v === "" || /^[A-ZÑ&]{3,4}\d{6}[A-Z0-9]{3}$/.test(v), "RFC no válido: son 12 o 13 caracteres"),
   nss: z.string().transform((v) => v.replace(/[\s-]/g, "")).refine((v) => v === "" || /^\d{11}$/.test(v), "NSS no válido: son 11 dígitos"),
   address_line: z.string().trim().max(300),
+  // CV nuevo (o el primero) ya subido a uploads/{usuario}/; vacío = no se cambia
+  cv_path: z.string(),
 });
 
 const EDITABLE = ["full_name", "phone_e164", "email", "age_reported", "birth_date", "municipality", "zone", "education_level", "notes", "curp", "rfc", "nss", "address_line"] as const;
@@ -339,12 +347,17 @@ export async function updateCandidate(_prev: CandidateEditState, formData: FormD
   const d = parsed.data;
   const phone = toE164Mx(d.phone);
   if (!phone) return { error: "Teléfono no válido. Escribe los 10 dígitos, con o sin +52." };
+  if (d.cv_path && !isOwnUpload(d.cv_path, session.userId)) return { error: "El CV adjunto no es válido. Vuelve a subirlo." };
   if (MOCK) return { error: MOCK_WRITE_ERROR };
 
   const supabase = await createClient();
   const { data: application } = await supabase.from("applications").select("candidate_id, profile_id").eq("id", d.application_id).maybeSingle();
   if (!application) return { error: "Candidato no encontrado o no lo tienes asignado" };
-  const { data: current } = await supabase.from("candidates").select(EDITABLE.join(", ")).eq("id", application.candidate_id).maybeSingle<Record<EditableField, string | number | null>>();
+  const { data: current } = await supabase
+    .from("candidates")
+    .select([...EDITABLE, "cv_file_path"].join(", "))
+    .eq("id", application.candidate_id)
+    .maybeSingle<Record<EditableField | "cv_file_path", string | number | null>>();
   if (!current) return { error: "Candidato no encontrado o no lo tienes asignado" };
 
   const next: Record<EditableField, string | number | null> = {
@@ -363,7 +376,7 @@ export async function updateCandidate(_prev: CandidateEditState, formData: FormD
     address_line: d.address_line || null,
   };
   const changed = EDITABLE.filter((k) => next[k] !== current[k]);
-  if (changed.length === 0) return { ok: true };
+  if (changed.length === 0 && !d.cv_path) return { ok: true };
 
   // Un teléfono o correo nuevo no puede ser el de alguien en la lista negra (al reclutador, sin el motivo).
   const phoneChanged = changed.includes("phone_e164");
@@ -380,8 +393,11 @@ export async function updateCandidate(_prev: CandidateEditState, formData: FormD
 
   const patch = Object.fromEntries(changed.map((k) => [k, next[k]])) as TablesUpdate<"candidates">;
   if (changed.includes("full_name")) patch.first_name = d.full_name.split(/\s+/)[0] ?? null;
+  // CV nuevo o reemplazo: se mueve a la carpeta del candidato y se saca su texto, como en el alta.
+  if (d.cv_path) Object.assign(patch, await attachCv(d.cv_path, application.candidate_id));
   const { data: saved, error } = await supabase.from("candidates").update(patch).eq("id", application.candidate_id).select("id");
   if (error) {
+    if (d.cv_path && patch.cv_file_path) await removeCv(patch.cv_file_path);
     if (error.code === "23505") {
       return {
         error: error.message.includes("curp")
@@ -391,9 +407,27 @@ export async function updateCandidate(_prev: CandidateEditState, formData: FormD
     }
     return { error: error.message };
   }
-  if (!saved?.length) return { error: "No tienes permiso para editar a este candidato" };
+  if (!saved?.length) {
+    if (d.cv_path && patch.cv_file_path) await removeCv(patch.cv_file_path);
+    return { error: "No tienes permiso para editar a este candidato" };
+  }
 
-  await logCandidateEdit(supabase, d.application_id, { candidate_id: application.candidate_id, fields: changed });
+  if (d.cv_path) {
+    // El anterior ya no lo usa nadie: el CV es de la persona, no de la postulación.
+    const old = typeof current.cv_file_path === "string" ? current.cv_file_path : null;
+    if (old && old !== patch.cv_file_path) await removeCv(old);
+    // Con CV nuevo se vuelve a calificar esta postulación (si la vacante no tiene pesos, la tarea lo dice).
+    if (aiEnabled()) {
+      try {
+        const taskId = await enqueue("cv_score", { application_id: d.application_id }, { dedupeKey: `cv_score:${d.application_id}` });
+        after(() => runTaskNow(taskId).then(() => undefined, (e) => console.error("cv_score", d.application_id, e)));
+      } catch (e) {
+        console.error("cv_score", d.application_id, e);
+      }
+    }
+  }
+
+  await logCandidateEdit(supabase, d.application_id, { candidate_id: application.candidate_id, fields: d.cv_path ? [...changed, "cv_file_path"] : changed });
   revalidatePath(`/candidatos/${d.application_id}`);
   revalidatePath("/candidatos");
   revalidatePath("/tablero");

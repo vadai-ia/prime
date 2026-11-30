@@ -214,6 +214,10 @@ type EventInput = {
   durationMin: number;
   attendees: Attendee[];
   inviteFireflies: boolean;
+  /** false: evento sin reunión de Teams (entrevista presencial o por llamada). Por defecto, con Teams. */
+  online?: boolean;
+  /** Ubicación del evento (la dirección de una presencial). */
+  location?: string | null;
 };
 
 /** "2026-10-21T16:00:00" en la zona de la app, como lo pide Graph junto con timeZone. */
@@ -242,8 +246,12 @@ function attendeeList(attendees: Attendee[], inviteFireflies: boolean) {
 
 type GraphEvent = { id: string; onlineMeeting?: { joinUrl?: string | null } | null; webLink?: string };
 
-/** Evento en el calendario del dueño del token con reunión de Teams. Devuelve el id y el enlace. */
+/**
+ * Evento en el calendario del dueño del token, con reunión de Teams salvo `online: false` (presencial o
+ * llamada). Devuelve el id y el enlace de Teams (null si no lleva Teams).
+ */
 export async function createTeamsEvent(token: string, input: EventInput): Promise<{ eventId: string; joinUrl: string | null }> {
+  const online = input.online ?? true;
   const event = await graph<GraphEvent>(token, "/me/events", {
     method: "POST",
     body: JSON.stringify({
@@ -252,13 +260,14 @@ export async function createTeamsEvent(token: string, input: EventInput): Promis
       start: graphDate(input.startIso),
       end: graphDate(input.startIso, input.durationMin),
       attendees: attendeeList(input.attendees, input.inviteFireflies),
-      isOnlineMeeting: true,
-      onlineMeetingProvider: "teamsForBusiness",
+      ...(online ? { isOnlineMeeting: true, onlineMeetingProvider: "teamsForBusiness" } : { isOnlineMeeting: false }),
+      ...(input.location ? { location: { displayName: input.location } } : {}),
       allowNewTimeProposals: false,
       transactionId: input.transactionId,
     }),
   });
   if (!event) throw new MicrosoftGraphError("Outlook no devolvió el evento");
+  if (!online) return { eventId: event.id, joinUrl: null };
 
   let joinUrl = event.onlineMeeting?.joinUrl ?? null;
   // La reunión de Teams a veces se genera unos segundos después de crear el evento: se vuelve a
@@ -312,13 +321,14 @@ export async function getEventJoinUrl(token: string, eventId: string): Promise<s
  * Mueve el evento. Con `bodyHtml` también reescribe el cuerpo: la actualización que Exchange manda a
  * los invitados no siempre conserva el bloque de Teams, así que el cuerpo lleva el enlace explícito.
  */
-export async function moveEvent(token: string, eventId: string, startIso: string, durationMin: number, bodyHtml?: string): Promise<void> {
+export async function moveEvent(token: string, eventId: string, startIso: string, durationMin: number, bodyHtml?: string, location?: string | null): Promise<void> {
   await graph(token, `/me/events/${encodeURIComponent(eventId)}`, {
     method: "PATCH",
     body: JSON.stringify({
       start: graphDate(startIso),
       end: graphDate(startIso, durationMin),
       ...(bodyHtml ? { body: { contentType: "HTML", content: bodyHtml } } : {}),
+      ...(location ? { location: { displayName: location } } : {}),
     }),
   });
 }

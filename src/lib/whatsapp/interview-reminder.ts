@@ -4,6 +4,7 @@ import { utcIsoToZoned, zonedToUtcIso } from "@/lib/domain/time";
 import { whaapyEnabled } from "@/lib/integrations/whaapy";
 import { getAccessToken, getEventJoinUrl } from "@/lib/integrations/microsoft-graph";
 import { doneAt, enqueueOnce, formatWhen, sendSystemTemplate, type Outcome } from "./system-send";
+import { PHONE_INTERVIEW_TEXT } from "@/lib/labels";
 
 // Entrevista por WhatsApp con la plantilla confirmacion_entrevista_utility (interview_confirm, plan
 // §12.21). Sale dos veces: al agendar o reagendar, en el momento (kind "scheduled"), y un día antes
@@ -72,7 +73,7 @@ export async function sweepTomorrowInterviews(admin: Admin, now = new Date()): P
 export async function sendInterviewReminder(admin: Admin, interviewId: string, scheduledAt: string, kind: InterviewMessageKind = "reminder"): Promise<Outcome> {
   const { data: iv, error } = await admin
     .from("interviews")
-    .select("id, status, scheduled_at, meeting_url, application_id, calendar_event_id, calendar_owner_id")
+    .select("id, status, scheduled_at, meeting_url, application_id, calendar_event_id, calendar_owner_id, platform, location")
     .eq("id", interviewId)
     .maybeSingle();
   if (error) return { ok: false, error: error.message, retry: true };
@@ -84,12 +85,22 @@ export async function sendInterviewReminder(admin: Admin, interviewId: string, s
     const confirmed = await doneAt(admin, scheduledKey(iv.id, iv.scheduled_at));
     if (confirmed && Date.now() - confirmed.getTime() < RECENT_HOURS * 3_600_000) return { ok: true, detail: "No se mandó: la confirmación salió hace poco al agendar" };
   }
-  const link = iv.meeting_url ?? (await joinUrlFromOutlook(admin, iv));
-  if (!link) return { ok: false, error: MISSING_LINK, retry: false };
+  // La misma plantilla para las tres (decidido el 30 nov): en {{4}} va el enlace de Teams, la dirección
+  // de la presencial o el aviso de que se le llamará.
+  const link =
+    iv.platform === "in_person"
+      ? iv.location ? `Presencial en ${iv.location}` : null
+      : iv.platform === "phone"
+        ? PHONE_INTERVIEW_TEXT
+        : (iv.meeting_url ?? (await joinUrlFromOutlook(admin, iv)));
+  if (!link) return { ok: false, error: iv.platform === "in_person" ? MISSING_ADDRESS : MISSING_LINK, retry: false };
 
   const when = formatWhen(iv.scheduled_at);
   return sendSystemTemplate(admin, { applicationId: iv.application_id, template: "interview", parameters: (_c, vacancy) => [vacancy, when, link] });
 }
+
+const MISSING_ADDRESS =
+  "La entrevista presencial no tiene dirección, así que no salió el mensaje al candidato. En la ficha → Entrevista → Reagendar, deja la misma fecha y hora, escribe la dirección y guarda: el mensaje sale en ese momento.";
 
 const MISSING_LINK =
   "La entrevista no tiene enlace de Teams, así que no salió el recordatorio al candidato. En la ficha → Entrevista → Reagendar, deja la misma fecha y hora, pega el enlace y guarda: el recordatorio sale en ese momento.";

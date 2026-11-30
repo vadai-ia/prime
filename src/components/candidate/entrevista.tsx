@@ -1,4 +1,4 @@
-import { Check, ExternalLink, X } from "lucide-react";
+import { Check, ExternalLink, Lock, X } from "lucide-react";
 import type { ApplicationDetail, Interview, InterviewTranscript } from "@/lib/queries/types";
 import { asArray } from "@/lib/domain/json";
 import type { InterviewFinding } from "@/lib/domain/json";
@@ -13,7 +13,7 @@ import { teamsTranscriptsEnabled } from "@/lib/integrations/microsoft-graph";
 import { FetchTranscriptButton, InterviewActions, ScheduleInterviewForm, type StaffOption } from "./interview-forms";
 
 export function Entrevista({ detail, staff, currentUserId, outlookConnected }: { detail: ApplicationDetail; staff: StaffOption[]; currentUserId: string; outlookConnected: boolean }) {
-  const { application, interviews, transcripts } = detail;
+  const { application, interviews, transcripts, interviewNotes } = detail;
   const teams = teamsTranscriptsEnabled();
   const closed = application.stage === "discarded" || application.stage === "hired";
   // pasada la entrevista Prime, lo siguiente que se agenda es la del cliente
@@ -27,7 +27,15 @@ export function Entrevista({ detail, staff, currentUserId, outlookConnected }: {
         .slice()
         .reverse()
         .map((iv) => (
-          <InterviewCard key={iv.id} interview={iv} applicationId={application.id} staff={staff} transcript={transcripts.find((t) => t.interview_id === iv.id) ?? null} teams={teams} />
+          <InterviewCard
+            key={iv.id}
+            interview={iv}
+            applicationId={application.id}
+            staff={staff}
+            transcript={transcripts.find((t) => t.interview_id === iv.id) ?? null}
+            notes={interviewNotes.find((n) => n.interview_id === iv.id)?.notes ?? null}
+            teams={teams}
+          />
         ))}
     </div>
   );
@@ -38,12 +46,14 @@ function InterviewCard({
   applicationId,
   staff,
   transcript,
+  notes,
   teams,
 }: {
   interview: Interview;
   applicationId: string;
   staff: StaffOption[];
   transcript: InterviewTranscript | null;
+  notes: string | null;
   teams: boolean;
 }) {
   const findings = asArray<InterviewFinding>(iv.findings);
@@ -62,9 +72,13 @@ function InterviewCard({
         <Field label="Plataforma" value={PLATFORM_LABELS[iv.platform]} />
         <Field label={iv.type === "client" ? "Entrevista" : "Entrevistador"} value={iv.client_interviewer_name ?? (iv.interviewer_user_id ? (staff.find((u) => u.id === iv.interviewer_user_id)?.full_name ?? "Reclutador Prime") : "—")} />
         <div>
-          <dt className="text-xs text-ink-muted">Enlace</dt>
+          <dt className="text-xs text-ink-muted">{iv.platform === "in_person" ? "Dirección" : iv.platform === "phone" ? "Llamada" : "Enlace"}</dt>
           <dd className="mt-0.5">
-            {iv.meeting_url ? (
+            {iv.platform === "in_person" ? (
+              <span className="font-medium text-ink">{iv.location ?? "—"}</span>
+            ) : iv.platform === "phone" ? (
+              <span className="font-medium text-ink">Al teléfono del candidato</span>
+            ) : iv.meeting_url ? (
               <a href={iv.meeting_url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-medium text-forest hover:underline">
                 Abrir <ExternalLink className="h-3.5 w-3.5" />
               </a>
@@ -74,6 +88,15 @@ function InterviewCard({
           </dd>
         </div>
       </dl>
+
+      {notes && (
+        <div className="mt-4 rounded-lg bg-canvas px-3 py-2.5">
+          <p className="flex items-center gap-1.5 text-xs font-medium text-ink-muted">
+            <Lock className="h-3 w-3" aria-hidden /> Notas internas · solo Prime
+          </p>
+          <p className="mt-1 whitespace-pre-wrap text-sm text-ink">{notes}</p>
+        </div>
+      )}
 
       {analyzed && (
         <div className="mt-5 flex flex-col gap-5 border-t border-line pt-5 sm:flex-row">
@@ -118,6 +141,7 @@ function InterviewCard({
         <Transcript transcript={transcript} />
       ) : (
         teams &&
+        iv.platform === "teams" &&
         iv.calendar_event_id &&
         iv.meeting_url &&
         iv.status !== "cancelled" &&
@@ -127,7 +151,7 @@ function InterviewCard({
 
       <InterviewActions
         applicationId={applicationId}
-        interview={{ id: iv.id, status: iv.status, date: when.date, time: when.time, meetingUrl: iv.meeting_url, summary: iv.summary, score: iv.score }}
+        interview={{ id: iv.id, status: iv.status, date: when.date, time: when.time, meetingUrl: iv.meeting_url, summary: iv.summary, score: iv.score, platform: iv.platform, location: iv.location, notes }}
       />
     </Card>
   );

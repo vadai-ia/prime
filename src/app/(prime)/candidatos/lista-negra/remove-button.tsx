@@ -10,7 +10,7 @@ export function RemoveButton({ entryId, name }: { entryId: string; name: string 
     <form
       action={action}
       onSubmit={(e) => {
-        if (!confirm(`¿Quitar a ${name} de la lista negra? Podrá volver a postularse.`)) e.preventDefault();
+        if (!confirm(`¿Quitar a ${name} de la lista negra? Podrá volver a postularse y las postulaciones que descartó la lista negra regresan a Nuevo (en vacantes que no estén cerradas).`)) e.preventDefault();
       }}
       className="inline-flex flex-col items-end gap-1"
     >

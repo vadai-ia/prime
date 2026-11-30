@@ -13,6 +13,7 @@ export type AiConfig = Tables<"job_profile_ai_configs">;
 export type Intake = Tables<"job_intakes">;
 export type Candidate = Tables<"candidates">;
 export type Application = Tables<"applications">;
+export type InterviewNote = Tables<"interview_notes">;
 export type StageEvent = Tables<"application_stage_events">;
 export type PrefilterAnswer = Tables<"prefilter_answers">;
 export type WaConversation = Tables<"wa_conversations">;
@@ -101,6 +102,8 @@ export type ApplicationDetail = {
   interviews: Interview[];
   /** Transcripción de Teams por entrevista (solo las que ya llegaron). */
   transcripts: InterviewTranscript[];
+  /** Notas internas por entrevista (solo Prime). */
+  interviewNotes: InterviewNote[];
   psych: PsychTest | null;
   documents: DocumentWithType[];
   documentTypes: DocumentType[];

@@ -18,13 +18,21 @@ const cliente = await createUser(db, { email: "cx@t", role: "client", client_id:
 await as(db, admin, () => q(`select public.set_profile_recruiters($1, $2)`, [PX, [A.id]]).then(() => q(`select public.set_profile_recruiters($1, $2)`, [PY, [A.id]])));
 
 const PHONE = "+524491112233";
-const { person, appX, hiredApp, other } = await as(db, "service", async () => {
+const PW = "b0000000-0000-4000-8000-000000000003";
+const PC = "b0000000-0000-4000-8000-000000000004";
+await db.exec(`insert into public.job_profiles (id, client_id, title, status) values ('${PW}', '${CX}', 'Perfil W', 'active'), ('${PC}', '${CX}', 'Perfil C', 'active');`);
+const { person, appX, hiredApp, appW, appC, other } = await as(db, "service", async () => {
   const [c] = await q(`insert into public.candidates (full_name, phone_e164, email, curp) values ('Persona Vetada', $1, 'vetada@correo.mx', 'AAAA000000HDFRRR01') returning id`, [PHONE]);
   const [x] = await q(`insert into public.applications (candidate_id, profile_id) values ($1, $2) returning id`, [c.id, PX]);
   const [h] = await q(`insert into public.applications (candidate_id, profile_id) values ($1, $2) returning id`, [c.id, PY]);
   await q(`update public.applications set stage = 'hired', hired_at = now() where id = $1`, [h.id]);
+  // descartada antes por otro motivo: al quitarla de la lista no debe reabrirse
+  const [w] = await q(`insert into public.applications (candidate_id, profile_id) values ($1, $2) returning id`, [c.id, PW]);
+  await q(`update public.applications set stage = 'discarded', discard_reason_key = 'other', discard_reason = 'No cumple el perfil' where id = $1`, [w.id]);
+  // la descarta la lista negra, pero su vacante se cierra después: tampoco se reabre
+  const [pc] = await q(`insert into public.applications (candidate_id, profile_id) values ($1, $2) returning id`, [c.id, PC]);
   const [o] = await q(`insert into public.candidates (full_name, phone_e164) values ('Otra Persona', '+524491112299') returning id`);
-  return { person: c.id, appX: x.id, hiredApp: h.id, other: o.id };
+  return { person: c.id, appX: x.id, hiredApp: h.id, appW: w.id, appC: pc.id, other: o.id };
 });
 
 // --- solo el admin marca
@@ -81,6 +89,7 @@ const anonErr = await as(db, null, () => errorOf(() => q(`select public.is_black
 check("anónimo no puede consultar", !!anonErr, anonErr ?? "sin error");
 
 // --- quitar de la lista
+await as(db, "service", () => q(`update public.job_profiles set status = 'closed' where id = $1`, [PC]));
 const unErr = await as(db, A, () => errorOf(() => q(`select public.unblacklist_candidate($1)`, [entry.id])));
 check("el reclutador no puede quitarla", !!unErr, unErr ?? "sin error");
 const [removed] = await as(db, admin, () => q(`select * from public.unblacklist_candidate($1, 'Aclarado con el cliente')`, [entry.id]));
@@ -89,7 +98,14 @@ const twice = await as(db, admin, () => errorOf(() => q(`select public.unblackli
 check("quitarla dos veces avisa", !!twice, twice ?? "sin error");
 const ok = await as(db, A, () => errorOf(() => q(`insert into public.applications (candidate_id, profile_id) values ($1, $2)`, [person, PZ])));
 check("ya fuera de la lista se puede postular", !ok, ok ?? "");
-check("la postulación descartada no se reabrió", (await as(db, "service", () => q(`select stage from public.applications where id = $1`, [appX])))[0].stage === "discarded");
+const after = await as(db, "service", () => q(`select id, stage, discard_reason from public.applications where candidate_id = $1`, [person]));
+const stageOf = (id) => after.find((r) => r.id === id)?.stage;
+check("la que descartó la lista negra vuelve a Nuevo", stageOf(appX) === "new" && after.find((r) => r.id === appX)?.discard_reason === null, JSON.stringify(after.find((r) => r.id === appX)));
+const [ev] = await as(db, "service", () => q(`select from_stage, to_stage, reason from public.application_stage_events where application_id = $1 order by created_at desc limit 1`, [appX]));
+check("el historial dice por qué volvió", ev?.from_stage === "discarded" && ev?.to_stage === "new" && ev?.reason === "Quitado de la lista negra", JSON.stringify(ev));
+check("la descartada por otro motivo sigue descartada", stageOf(appW) === "discarded");
+check("la de una vacante cerrada sigue descartada", stageOf(appC) === "discarded");
+check("la contratación sigue igual", stageOf(hiredApp) === "hired");
 const [back] = await as(db, admin, () => q(`select * from public.blacklist_candidate($1, 'misconduct')`, [person]));
 check("se puede volver a marcar (registro nuevo)", back?.id && back.id !== entry.id);
 

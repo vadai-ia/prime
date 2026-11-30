@@ -116,10 +116,16 @@ export default async function EntrevistasPage(props: { searchParams: Promise<Sea
                       <span className="text-xs text-ink-muted">{INTERVIEW_TYPE_LABELS[iv.type]}</span>
                       <Pill tone={STATUS_TONE[iv.status]}>{INTERVIEW_STATUS_LABELS[iv.status]}</Pill>
                       <span className="text-xs text-ink-muted">{iv.client_interviewer_name ?? iv.interviewer_name ?? "—"}</span>
-                      {iv.meeting_url && (
-                        <a href={iv.meeting_url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-xs font-medium text-forest hover:underline">
-                          {PLATFORM_LABELS[iv.platform]} <ExternalLink className="h-3.5 w-3.5" />
-                        </a>
+                      {iv.platform === "in_person" || iv.platform === "phone" ? (
+                        <span className="text-xs font-medium text-ink" title={iv.location ?? undefined}>
+                          {PLATFORM_LABELS[iv.platform]}
+                        </span>
+                      ) : (
+                        iv.meeting_url && (
+                          <a href={iv.meeting_url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-xs font-medium text-forest hover:underline">
+                            {PLATFORM_LABELS[iv.platform]} <ExternalLink className="h-3.5 w-3.5" />
+                          </a>
+                        )
                       )}
                       <Link href={`/candidatos/${iv.application_id}?tab=entrevista`} className="rounded-lg border border-line px-2.5 py-1 text-xs font-medium text-ink-muted transition hover:bg-canvas hover:text-ink">
                         Reagendar

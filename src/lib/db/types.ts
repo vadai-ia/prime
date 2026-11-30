@@ -953,6 +953,45 @@ export type Database = {
           },
         ]
       }
+      interview_notes: {
+        Row: {
+          created_at: string
+          interview_id: string
+          notes: string
+          updated_at: string
+          updated_by: string | null
+        }
+        Insert: {
+          created_at?: string
+          interview_id: string
+          notes: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          created_at?: string
+          interview_id?: string
+          notes?: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "interview_notes_interview_id_fkey"
+            columns: ["interview_id"]
+            isOneToOne: true
+            referencedRelation: "interviews"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "interview_notes_updated_by_fkey"
+            columns: ["updated_by"]
+            isOneToOne: false
+            referencedRelation: "users"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       interview_transcripts: {
         Row: {
           duration_sec: number | null
@@ -1020,6 +1059,7 @@ export type Database = {
           fireflies_meeting_id: string | null
           id: string
           interviewer_user_id: string | null
+          location: string | null
           meeting_url: string | null
           platform: Database["public"]["Enums"]["meeting_platform"]
           scheduled_at: string | null
@@ -1043,6 +1083,7 @@ export type Database = {
           fireflies_meeting_id?: string | null
           id?: string
           interviewer_user_id?: string | null
+          location?: string | null
           meeting_url?: string | null
           platform?: Database["public"]["Enums"]["meeting_platform"]
           scheduled_at?: string | null
@@ -1066,6 +1107,7 @@ export type Database = {
           fireflies_meeting_id?: string | null
           id?: string
           interviewer_user_id?: string | null
+          location?: string | null
           meeting_url?: string | null
           platform?: Database["public"]["Enums"]["meeting_platform"]
           scheduled_at?: string | null
@@ -3266,7 +3308,7 @@ export type Database = {
         | "transcribed"
         | "analyzed"
       interview_type: "prime" | "client"
-      meeting_platform: "meet" | "zoom" | "teams"
+      meeting_platform: "meet" | "zoom" | "teams" | "in_person" | "phone"
       notification_kind:
         | "client_decision"
         | "prefilter_exception"
@@ -3539,7 +3581,7 @@ export const Constants = {
         "analyzed",
       ],
       interview_type: ["prime", "client"],
-      meeting_platform: ["meet", "zoom", "teams"],
+      meeting_platform: ["meet", "zoom", "teams", "in_person", "phone"],
       notification_kind: [
         "client_decision",
         "prefilter_exception",
