@@ -25,7 +25,7 @@ export type FollowupView = "vencidos" | "proximos" | "capturados";
 const SELECT = `*,
   recorder:users!placement_followups_recorded_by_fkey(full_name),
   applications!inner(stage, start_date, hired_at,
-    candidates(full_name, phone_e164),
+    candidates!applications_candidate_id_fkey(full_name, phone_e164),
     job_profiles(title, clients(name)),
     recruiter:users!applications_assigned_recruiter_id_fkey(full_name))`;
 

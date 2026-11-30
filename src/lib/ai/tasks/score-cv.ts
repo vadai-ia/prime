@@ -26,7 +26,7 @@ export type CvScoreResult = { ok: true; score: number } | { ok: false; error: st
 export async function scoreApplicationCv(supabase: Supabase, applicationId: string): Promise<CvScoreResult> {
   const { data: app, error } = await supabase
     .from("applications")
-    .select("id, profile_id, candidates(full_name, cv_file_path, cv_text), job_profiles(title, requirements, activities, job_profile_ai_configs(cv_version, cv_weights))")
+    .select("id, profile_id, candidates!applications_candidate_id_fkey(full_name, cv_file_path, cv_text), job_profiles(title, requirements, activities, job_profile_ai_configs(cv_version, cv_weights))")
     .eq("id", applicationId)
     .maybeSingle();
   if (error) return { ok: false, error: error.message };

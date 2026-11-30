@@ -60,7 +60,7 @@ async function eventDetails(
   supabase: Supabase,
   iv: { application_id: string; type: "prime" | "client"; interviewer_user_id: string | null; owner_id: string },
 ): Promise<EventDetails> {
-  const { data: app } = await supabase.from("applications").select("candidates(full_name, email), job_profiles(title)").eq("id", iv.application_id).maybeSingle();
+  const { data: app } = await supabase.from("applications").select("candidates!applications_candidate_id_fkey(full_name, email), job_profiles(title)").eq("id", iv.application_id).maybeSingle();
   const candidate = app?.candidates;
   const title = app?.job_profiles?.title ?? "vacante";
 

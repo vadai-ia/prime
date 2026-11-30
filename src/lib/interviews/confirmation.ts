@@ -27,7 +27,7 @@ export async function sendInterviewConfirmation(admin: Admin, interviewId: strin
   const { data: iv, error } = await admin
     .from("interviews")
     .select(
-      "id, type, status, scheduled_at, duration_min, meeting_url, calendar_owner_id, client_interviewer_name, interviewer:users!interviews_interviewer_user_id_fkey(full_name), applications(id, candidates(full_name, phone_e164), job_profiles(title, clients(name)))",
+      "id, type, status, scheduled_at, duration_min, meeting_url, calendar_owner_id, client_interviewer_name, interviewer:users!interviews_interviewer_user_id_fkey(full_name), applications(id, candidates!applications_candidate_id_fkey(full_name, phone_e164), job_profiles(title, clients(name)))",
     )
     .eq("id", interviewId)
     .maybeSingle();

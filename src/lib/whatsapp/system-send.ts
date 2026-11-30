@@ -83,7 +83,7 @@ export async function sendSystemTemplate(
 
   const { data: app, error } = await admin
     .from("applications")
-    .select("id, candidate_id, candidates(id, full_name, phone_e164), job_profiles(title)")
+    .select("id, candidate_id, candidates!applications_candidate_id_fkey(id, full_name, phone_e164), job_profiles(title)")
     .eq("id", input.applicationId)
     .maybeSingle();
   if (error) return { ok: false, error: error.message, retry: true };

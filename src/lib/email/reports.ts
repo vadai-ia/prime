@@ -39,7 +39,7 @@ async function loadPipeline(admin: Admin): Promise<PipelineRow[]> {
 async function loadInterviews(admin: Admin): Promise<InterviewRow[]> {
   const { data, error } = await admin
     .from("interviews")
-    .select("*, applications!inner(stage, candidates(full_name), job_profiles(title, clients(name))), users!interviews_interviewer_user_id_fkey(full_name)")
+    .select("*, applications!inner(stage, candidates!applications_candidate_id_fkey(full_name), job_profiles(title, clients(name))), users!interviews_interviewer_user_id_fkey(full_name)")
     .order("scheduled_at");
   if (error) throw error;
   return data.map(({ applications, users, ...i }) => ({

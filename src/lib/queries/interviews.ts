@@ -29,7 +29,7 @@ export async function listInterviews(scope: InterviewScope = "all"): Promise<Int
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("interviews")
-    .select("*, applications!inner(stage, candidates(full_name), job_profiles(title, clients(name))), users!interviews_interviewer_user_id_fkey(full_name)")
+    .select("*, applications!inner(stage, candidates!applications_candidate_id_fkey(full_name), job_profiles(title, clients(name))), users!interviews_interviewer_user_id_fkey(full_name)")
     .order("scheduled_at", { ascending: scope !== "past" });
   if (error) throw error;
   return data

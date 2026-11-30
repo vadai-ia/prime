@@ -15,7 +15,7 @@ export async function GET(_req: NextRequest, ctx: RouteContext<"/candidatos/[app
 
   const { applicationId } = await ctx.params;
   const supabase = await createClient();
-  const { data } = await supabase.from("applications").select("candidates(cv_file_path)").eq("id", applicationId).maybeSingle();
+  const { data } = await supabase.from("applications").select("candidates!applications_candidate_id_fkey(cv_file_path)").eq("id", applicationId).maybeSingle();
   const path = data?.candidates?.cv_file_path;
   if (!path) return new NextResponse("Este candidato no tiene CV", { status: 404 });
 
