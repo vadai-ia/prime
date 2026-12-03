@@ -4,7 +4,7 @@ import type { createAdminClient } from "@/lib/supabase/admin";
 import type { Enums, Tables } from "@/lib/db/types";
 import { toE164Mx } from "@/lib/domain/phone";
 import { enqueue } from "@/lib/queue/run";
-import { listMessages, whaapyEnabled } from "@/lib/integrations/whaapy";
+import { listMessages, setConversationAi, whaapyEnabled } from "@/lib/integrations/whaapy";
 
 // Lo que hace cada evento del webhook de Whaapy con wa_conversations y wa_messages
 // (plan §4.1, docs.whaapy.com/api-reference/webhooks/payloads). Corre con service role desde
@@ -259,7 +259,7 @@ async function completeSent(d: z.infer<typeof sentSchema>): Promise<z.infer<type
 /**
  * Mensaje que salió del número de Prime. Si lo mandamos nosotros (src/actions/whatsapp.ts) ya existe
  * su fila, o una en cola sin id de Whaapy que se reclama aquí. Si no, lo mandó una persona desde el
- * inbox de Whaapy: se guarda y se pausa a Vale en esa conversación.
+ * inbox de Whaapy: se guarda y se apaga la IA de Whaapy en esa conversación.
  */
 async function onSent(admin: Admin, raw: unknown, receivedAt: string): Promise<IngestResult> {
   const d = await completeSent(sentSchema.parse(raw));
@@ -309,12 +309,33 @@ async function onSent(admin: Admin, raw: unknown, receivedAt: string): Promise<I
 
   // Sin sent_by_ai (aviso incompleto que Whaapy no pudo completar) no se pausa a Vale: el inbox y la
   // API siempre lo mandan en false.
-  const fromInbox = d.sent_by_ai === false;
+  if (d.sent_by_ai !== false) {
+    await admin.from("wa_conversations").update({ last_outbound_at: at }).eq("id", conv.id);
+    return { detail: "Mensaje de la IA de Whaapy guardado" };
+  }
+  // Una plantilla que no mandó Prime es una automatización o campaña de Whaapy: la IA sigue conversando.
+  if (mapMessageType(d.type) === "template") {
+    await admin.from("wa_conversations").update({ last_outbound_at: at }).eq("id", conv.id);
+    return { detail: "Plantilla enviada desde Whaapy; su IA sigue encendida" };
+  }
+
+  // Una persona escribió desde el inbox: la IA de Whaapy se apaga en esta conversación y no vuelve sola.
+  const whaapyId = conv.whaapy_conversation_id ?? d.conversation_id;
+  let aiError: string | null = whaapyId && whaapyEnabled() ? null : "sin conversación o sin llave";
+  if (whaapyId && !aiError) {
+    try {
+      await setConversationAi(whaapyId, false);
+    } catch (e) {
+      aiError = e instanceof Error ? e.message : String(e);
+      console.error("[whaapy] apagar IA", conv.id, aiError);
+    }
+  }
+  // ai_paused solo si de verdad se apagó: la ficha lo muestra como el estado de la IA.
   await admin
     .from("wa_conversations")
-    .update({ last_outbound_at: at, ...(fromInbox ? { ai_paused: true, paused_by: null } : {}) })
+    .update({ last_outbound_at: at, ...(aiError ? {} : { ai_paused: true, paused_by: null }) })
     .eq("id", conv.id);
-  return { detail: fromInbox ? "Mensaje desde el inbox de Whaapy; Vale en pausa" : "Mensaje de la IA de Whaapy guardado" };
+  return { detail: aiError ? `Mensaje desde el inbox de Whaapy; no se pudo apagar su IA: ${aiError}` : "Mensaje desde el inbox de Whaapy; IA de Whaapy apagada en la conversación" };
 }
 
 async function onStatus(admin: Admin, raw: unknown, next: MessageStatus): Promise<IngestResult> {

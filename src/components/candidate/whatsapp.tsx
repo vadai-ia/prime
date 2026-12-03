@@ -8,6 +8,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { whaapyEnabled } from "@/lib/integrations/whaapy";
 import { MOCK } from "@/lib/mock";
 import { WhatsAppComposer } from "./whatsapp-composer";
+import { WhatsAppAiToggle } from "./whatsapp-ai-toggle";
 
 const STATUS_TEXT: Record<WaMessage["status"], string> = {
   queued: "en cola",
@@ -73,13 +74,15 @@ export function WhatsApp({ detail }: { detail: ApplicationDetail }) {
           </dl>
         </div>
 
-        {conv.ai_paused && (
-          <div className="rounded-card border border-amber/40 bg-amber-soft px-5 py-4 text-sm">
-            <p className="font-semibold text-amber">Vale está pausada en esta conversación</p>
-            <p className="mt-1 text-ink">
-              Un reclutador tomó el hilo{conv.paused_by ? "" : " desde el inbox de Whaapy"}. El agente no contesta hasta que se reanude.
-            </p>
-          </div>
+        {composer ? (
+          <WhatsAppAiToggle applicationId={detail.application.id} paused={conv.ai_paused} byInbox={conv.ai_paused && !conv.paused_by} />
+        ) : (
+          conv.ai_paused && (
+            <div className="rounded-card border border-amber/40 bg-amber-soft px-5 py-4 text-sm">
+              <p className="font-semibold text-amber">La IA está apagada en esta conversación</p>
+              <p className="mt-1 text-ink">Un reclutador tomó el hilo{conv.paused_by ? "" : " desde el inbox de Whaapy"}.</p>
+            </div>
+          )
         )}
       </aside>
     </div>

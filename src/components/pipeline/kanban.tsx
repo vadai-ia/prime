@@ -192,7 +192,6 @@ function KanbanCard({ row, today, showOwner, isDragging, onDragStart, onDragEnd 
             {row.profile_title} · {row.client_name}
           </p>
         </div>
-        {row.wa_ai_paused && <span title="IA pausada" aria-label="IA pausada" className="mt-1 h-2 w-2 shrink-0 rounded-full bg-danger" />}
       </div>
       <p className="mt-2 text-[11px] text-ink-faint">
         {row.source_channel ? CHANNEL_LABELS[row.source_channel] : "—"} · {daysLabel(row.days_in_stage)} en etapa
@@ -228,7 +227,7 @@ function KanbanCard({ row, today, showOwner, isDragging, onDragStart, onDragEnd 
             {row.docs_validated}/{row.docs_required} docs
           </Pill>
         )}
-        {row.wa_ai_paused && <Pill tone="danger">IA pausada</Pill>}
+        {row.wa_ai_paused && <Pill tone="neutral">IA apagada</Pill>}
         <HiredBadge badgeAt={row.hired_badge_at} hiredApplicationId={row.hired_application_id} applicationId={row.application_id} />
       </div>
     </Link>

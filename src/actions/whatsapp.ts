@@ -14,6 +14,7 @@ import {
   renderTemplate,
   sendTemplate,
   sendText,
+  setConversationAi,
   templateVariableCount,
   whaapyEnabled,
   WhaapyError,
@@ -118,11 +119,65 @@ async function deliver(supabase: Supabase, session: Session, conv: Conversation,
   // El webhook ya lo guardó por su lado: esta copia sobra.
   if (idError?.code === UNIQUE_VIOLATION) await supabase.from("wa_messages").delete().eq("id", queued.id);
 
+  // Un texto de un reclutador apaga la IA de Whaapy en esta conversación (no vuelve sola). Las plantillas
+  // no la apagan, ni las de la ficha ni las del sistema (system-send.ts): la IA sigue conversando.
+  let whaapyId = conv.whaapy_conversation_id ?? res.conversationId;
+  let aiOff = false;
+  let aiError: string | null = null;
+  if (row.type === "text") {
+    try {
+      whaapyId ??= (await findWhaapyConversation(conv.phone_e164))?.id ?? null;
+      if (!whaapyId) throw new Error("Whaapy no devolvió la conversación");
+      await setConversationAi(whaapyId, false);
+      aiOff = true;
+    } catch (e) {
+      aiError = whaapyMessage(e);
+      console.error("[whaapy] apagar IA", conv.id, aiError);
+    }
+  }
+
   await supabase
     .from("wa_conversations")
-    .update({ last_outbound_at: new Date().toISOString(), ...(conv.whaapy_conversation_id || !res.conversationId ? {} : { whaapy_conversation_id: res.conversationId }) })
+    .update({
+      last_outbound_at: new Date().toISOString(),
+      ...(conv.whaapy_conversation_id || !whaapyId ? {} : { whaapy_conversation_id: whaapyId }),
+      ...(aiOff ? { ai_paused: true, paused_by: session.userId } : {}),
+    })
     .eq("id", conv.id);
-  return { ok: true };
+  return aiError ? { ok: true, detail: `Enviado, pero no se pudo apagar la IA de Whaapy en esta conversación y puede seguir contestando. ${aiError}` } : { ok: true };
+}
+
+/**
+ * Botón de la ficha: enciende o apaga la IA de Whaapy en la conversación del candidato. RLS decide si la
+ * conversación es de quien lo pide. Encenderla no sirve si la IA está apagada para todo el negocio en Whaapy.
+ */
+export async function setWhatsAppAi(applicationId: string, enabled: boolean): Promise<WhatsAppResult> {
+  const session = await guard();
+  if (typeof session === "string") return { ok: false, error: session };
+  if (!z.string().uuid().safeParse(applicationId).success) return { ok: false, error: "Postulación no válida" };
+
+  const supabase = await createClient();
+  const ctx = await loadContext(supabase, applicationId);
+  if (typeof ctx === "string") return { ok: false, error: ctx };
+  if (!ctx.conv) return { ok: false, error: "Todavía no hay conversación de WhatsApp con este candidato." };
+
+  let whaapyId = ctx.conv.whaapy_conversation_id;
+  try {
+    whaapyId ??= (await findWhaapyConversation(ctx.candidate.phone_e164))?.id ?? null;
+    if (!whaapyId) return { ok: false, error: "Whaapy todavía no tiene conversación con este número." };
+    await setConversationAi(whaapyId, enabled);
+  } catch (e) {
+    return { ok: false, error: whaapyMessage(e) };
+  }
+
+  const { error } = await supabase
+    .from("wa_conversations")
+    .update({ ai_paused: !enabled, paused_by: enabled ? null : session.userId, ...(ctx.conv.whaapy_conversation_id ? {} : { whaapy_conversation_id: whaapyId }) })
+    .eq("id", ctx.conv.id);
+  if (error) return { ok: false, error: `La IA ya quedó ${enabled ? "encendida" : "apagada"} en Whaapy, pero no se pudo guardar en la ficha: ${error.message}` };
+
+  revalidatePath(`/candidatos/${applicationId}`);
+  return { ok: true, detail: enabled ? "IA encendida en esta conversación" : "IA apagada en esta conversación" };
 }
 
 const textSchema = z.object({

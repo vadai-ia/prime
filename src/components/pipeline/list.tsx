@@ -85,8 +85,8 @@ export function PipelineList({ rows, showOwner = false }: { rows: PipelineRow[];
                 <td className={`${td} text-ink-muted`}>
                   {row.wa_last_inbound_at ? timeAgo(row.wa_last_inbound_at) : "—"}
                   {row.wa_ai_paused && (
-                    <Pill tone="danger" className="ml-2">
-                      IA pausada
+                    <Pill tone="neutral" className="ml-2">
+                      IA apagada
                     </Pill>
                   )}
                 </td>

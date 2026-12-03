@@ -32,7 +32,7 @@ export class WhaapyError extends Error {
 
 type ErrorBody = { error?: unknown; message?: unknown; code?: unknown };
 
-async function call<T>(path: string, init: { method?: "GET" | "POST"; body?: unknown } = {}): Promise<T> {
+async function call<T>(path: string, init: { method?: "GET" | "POST" | "PATCH"; body?: unknown } = {}): Promise<T> {
   const key = process.env.WHAAPY_API_KEY;
   if (!key) throw new WhaapyError("Falta WHAAPY_API_KEY en el servidor", 0);
   let res: Response;
@@ -94,6 +94,19 @@ export async function sendTemplate(to: string, template: { name: string; languag
       body: { to, type: "template", template: { name: template.name, language: { code: template.language }, components } },
     }),
   );
+}
+
+// ---------------------------------------------------------------------------
+// IA de Whaapy
+// ---------------------------------------------------------------------------
+
+/**
+ * Enciende o apaga la IA propia de Whaapy en una conversación. Apagada es permanente: no vuelve sola, solo
+ * si alguien la enciende (botón de la ficha o inbox de Whaapy). Encenderla aquí no sirve si la IA está
+ * apagada para todo el negocio en Whaapy. La llave necesita el scope conversations:write.
+ */
+export async function setConversationAi(conversationId: string, enabled: boolean): Promise<void> {
+  await call(`/conversations/v1/${encodeURIComponent(conversationId)}/ai`, { method: "PATCH", body: { aiEnabled: enabled } });
 }
 
 // ---------------------------------------------------------------------------
