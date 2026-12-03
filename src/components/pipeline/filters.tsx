@@ -1,5 +1,6 @@
 import { CHANNEL_LABELS, PIPELINE_STAGES, STAGE_LABELS, type Stage } from "@/lib/labels";
 import type { ClientSummary, ProfileSummary, SourceChannel } from "@/lib/queries/types";
+import { NO_OWNER } from "@/lib/owner";
 import { ClientProfileSelects } from "./client-profile-selects";
 
 const selectClass =
@@ -11,11 +12,24 @@ export type PipelineFilterValues = {
   stage?: Stage;
   channel?: SourceChannel;
   search?: string;
+  /** Responsable del postulante o "sin-asignar" (solo admin). */
+  ownerId?: string;
   view: "kanban" | "lista";
 };
 
 /** Formulario GET: funciona sin JavaScript y deja los filtros en la URL. */
-export function Filters({ values, profiles, clients }: { values: PipelineFilterValues; profiles: ProfileSummary[]; clients: ClientSummary[] }) {
+export function Filters({
+  values,
+  profiles,
+  clients,
+  recruiters,
+}: {
+  values: PipelineFilterValues;
+  profiles: ProfileSummary[];
+  clients: ClientSummary[];
+  /** Solo admin: agrega el filtro por responsable. */
+  recruiters?: { id: string; full_name: string }[];
+}) {
   return (
     <form action="/candidatos" method="get" className="mb-5 flex flex-wrap items-center gap-2">
       <input type="hidden" name="view" value={values.view} />
@@ -37,6 +51,17 @@ export function Filters({ values, profiles, clients }: { values: PipelineFilterV
           </option>
         ))}
       </select>
+      {recruiters && (
+        <select name="responsable" defaultValue={values.ownerId ?? ""} className={selectClass} aria-label="Responsable">
+          <option value="">Todos los responsables</option>
+          <option value={NO_OWNER}>Sin responsable</option>
+          {recruiters.map((r) => (
+            <option key={r.id} value={r.id}>
+              {r.full_name}
+            </option>
+          ))}
+        </select>
+      )}
       <input
         type="search"
         name="q"
@@ -48,7 +73,7 @@ export function Filters({ values, profiles, clients }: { values: PipelineFilterV
       <button type="submit" className="rounded-lg bg-forest px-3.5 py-2 text-sm font-medium text-on-forest transition hover:bg-forest-deep">
         Filtrar
       </button>
-      {(values.profileId || values.clientId || values.stage || values.channel || values.search) && (
+      {(values.profileId || values.clientId || values.stage || values.channel || values.search || values.ownerId) && (
         <a href={`/candidatos?view=${values.view}`} className="text-sm text-ink-muted underline-offset-2 hover:text-forest hover:underline">
           Limpiar
         </a>

@@ -929,6 +929,67 @@ order by orden;
 """
 
 
+HEAD_24 = """-- Prime HR · migración 0037 para pegar en el SQL Editor (después de 23_*.sql).
+-- Un responsable por postulante: la vacante puede tener varios reclutadores, pero cada postulación
+-- la ven solo su responsable y los admins. Al responsable lo elige un admin (select en la ficha o
+-- en el alta); si un reclutador da de alta a alguien, queda él.
+--
+-- OJO, cambia lo que ve cada quien en cuanto se corre: las postulaciones que hoy no tienen
+-- responsable dejan de verlas los reclutadores hasta que un admin se las asigne
+-- (Candidatos → filtro "Sin responsable"). Correr junto con el despliegue del código nuevo.
+--
+-- SE PUEDE CORRER MÁS DE UNA VEZ y no borra ni cambia datos. Al final sale un checklist: debe decir
+-- "ok", y una fila informativa con cuántas postulaciones en proceso están sin responsable.
+--
+-- Generado por scripts/build-manual.py a partir de supabase/migrations/0037.
+
+begin;
+
+"""
+
+TAIL_24 = """
+create schema if not exists supabase_migrations;
+create table if not exists supabase_migrations.schema_migrations (version text not null primary key, statements text[], name text);
+insert into supabase_migrations.schema_migrations (version, name) values
+  ('0037', 'candidate_owner')
+on conflict (version) do nothing;
+
+commit;
+
+-- ---------------------------------------------------------------------------
+-- Checklist: las filas 1 a 6 deben decir "ok". Si alguna dice FALTA, mándame la tabla.
+-- La fila 7 es informativa: postulaciones en proceso que hoy solo ve el admin.
+-- ---------------------------------------------------------------------------
+with
+  fn as (select p.proname, pg_get_functiondef(p.oid) as def
+         from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+         where n.nspname = 'app'),
+  pol as (select policyname, qual from pg_policies where schemaname = 'public' and tablename = 'applications'),
+  checks (orden, objeto, ok) as (
+    values
+      (1, 'can_access_application por responsable',
+          exists (select 1 from fn where proname = 'can_access_application' and def like '%assigned_recruiter_id = auth.uid()%')),
+      (2, 'can_access_candidate por responsable',
+          exists (select 1 from fn where proname = 'can_access_candidate' and def like '%assigned_recruiter_id = auth.uid()%')),
+      (3, 'applications: el reclutador lee y edita solo las suyas',
+          (select count(*) from pol where policyname in ('applications_select_recruiter', 'applications_update_recruiter') and qual like '%assigned_recruiter_id%') = 2),
+      (4, 'solo el admin cambia al responsable',
+          exists (select 1 from pg_trigger where tgname = 'applications_guard_reassign' and not tgisinternal)),
+      (5, 'quien sale de la vacante suelta a sus postulantes en proceso',
+          exists (select 1 from fn where proname = 'after_profile_assignment_change' and def like '%assigned_recruiter_id = null%')),
+      (6, 'avisos: al responsable y, sin responsable, a los admins',
+          exists (select 1 from fn where proname = 'notify_application' and def not like '%job_profile_assignments%')
+          and exists (select 1 from fn where proname = 'notify_candidate_assigned' and def like '%Postulante sin responsable%'))
+  )
+select orden, objeto, case when ok then 'ok' else 'FALTA' end as estado
+from checks
+union all
+select 7, 'postulaciones en proceso sin responsable (solo las ve el admin)',
+       (select count(*)::text from public.applications where assigned_recruiter_id is null and stage not in ('hired', 'discarded'))
+order by orden;
+"""
+
+
 TARGETS = [
     {
         "out": "04_asignacion_reclutadores_y_alcance.sql",
@@ -1071,6 +1132,13 @@ TARGETS = [
         "head": HEAD_23,
         "tail": TAIL_23,
         "expected": {"table": 1, "column": 1, "trigger": 1, "policy": 1},
+    },
+    {
+        "out": "24_responsable_por_postulante.sql",
+        "migrations": ["0037_candidate_owner.sql"],
+        "head": HEAD_24,
+        "tail": TAIL_24,
+        "expected": {"trigger": 1, "drop_policy": 2, "policy": 2},
     },
 ]
 

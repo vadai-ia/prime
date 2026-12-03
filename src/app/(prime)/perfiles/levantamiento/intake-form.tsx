@@ -123,7 +123,7 @@ export function IntakeForm({ clients, canCreateProfile, lockedClient, recruiters
           <fieldset className="rounded-card border border-line bg-surface p-5 shadow-sm">
             <legend className="px-1 text-sm font-semibold text-forest">Reclutadores de la vacante</legend>
             <p className="mb-3 text-xs text-ink-muted">
-              Se asignan al crear la vacante y ven a todos sus candidatos. Sin ninguno, solo la ve un administrador. Se cambian después en la pestaña Reclutadores.
+              Se asignan al crear la vacante. Cada uno ve solo a los postulantes de los que es responsable. Sin ninguno, solo la ve un administrador. Se cambian después en la pestaña Reclutadores.
             </p>
             <div className="flex flex-wrap gap-2">
               {recruiters.map((r) => (

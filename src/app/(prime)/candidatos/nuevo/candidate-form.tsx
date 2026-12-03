@@ -9,6 +9,7 @@ import type { CandidateHistoryRow } from "@/lib/queries/types";
 import { createClient } from "@/lib/supabase/client";
 import { CHANNEL_LABELS } from "@/lib/labels";
 import { alertErrorClass, alertSuccessClass, buttonPrimaryClass, inputClass, labelClass } from "@/components/ui/form";
+import { OwnerSelect, type OwnerTeams } from "@/components/candidate/owner-select";
 
 type ProfileOption = { id: string; label: string };
 
@@ -24,11 +25,12 @@ type CvState =
   | { status: "done"; name: string; path: string; tone: "ok" | "warn"; message: string }
   | { status: "error"; message: string };
 
-export function CandidateForm({ profiles, defaultProfileId }: { profiles: ProfileOption[]; defaultProfileId?: string }) {
+export function CandidateForm({ profiles, defaultProfileId, teams }: { profiles: ProfileOption[]; defaultProfileId?: string; teams: OwnerTeams | null }) {
   const [state, action, pending] = useActionState(createCandidate, undefined);
   // Todo controlado: React reinicia los campos no controlados cuando el action devuelve un error
   const [profileId, setProfileId] = useState(defaultProfileId ?? "");
   const [channel, setChannel] = useState("pandape");
+  const [ownerId, setOwnerId] = useState("");
   const [values, setValues] = useState<Values>(EMPTY);
   const [fromCv, setFromCv] = useState<ReadonlySet<Field>>(new Set());
   const [cv, setCv] = useState<CvState>({ status: "idle" });
@@ -117,7 +119,16 @@ export function CandidateForm({ profiles, defaultProfileId }: { profiles: Profil
         <legend className="mb-3 text-sm font-semibold text-forest">Postulación</legend>
         <label className={labelClass}>
           Vacante
-          <select name="profile_id" required value={profileId} onChange={(e) => setProfileId(e.target.value)} className={inputClass}>
+          <select
+            name="profile_id"
+            required
+            value={profileId}
+            onChange={(e) => {
+              setProfileId(e.target.value);
+              setOwnerId("");
+            }}
+            className={inputClass}
+          >
             <option value="" disabled>
               Selecciona la vacante
             </option>
@@ -138,6 +149,7 @@ export function CandidateForm({ profiles, defaultProfileId }: { profiles: Profil
             ))}
           </select>
         </label>
+        {teams && <OwnerSelect name="recruiter_id" team={profileId ? (teams[profileId] ?? []) : null} value={ownerId} onChange={setOwnerId} className="sm:col-span-2" />}
       </fieldset>
 
       <fieldset className="border-t border-line pt-6">

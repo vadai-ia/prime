@@ -5,6 +5,8 @@ import { can } from "@/lib/auth/permissions";
 import { listPipeline } from "@/lib/queries/pipeline";
 import { listProfiles } from "@/lib/queries/profiles";
 import { listClients } from "@/lib/queries/clients";
+import { listStaff } from "@/lib/queries/users";
+import { NO_OWNER } from "@/lib/owner";
 import { CHANNEL_LABELS, STAGES, type Stage } from "@/lib/labels";
 import type { SourceChannel } from "@/lib/queries/types";
 import { PageHeader } from "@/components/ui/page-header";
@@ -26,13 +28,19 @@ export default async function CandidatosPage(props: PageProps<"/candidatos">) {
   const channelParam = str(sp.channel);
   const channel = channelParam && channelParam in CHANNEL_LABELS ? (channelParam as SourceChannel) : undefined;
   const search = str(sp.q);
+  // Filtro por responsable: solo admin (el reclutador ya ve solo a los suyos).
+  const isAdmin = can(session.role, "manage_assignments");
+  const ownerParam = isAdmin ? str(sp.responsable) : undefined;
   const view: "kanban" | "lista" = str(sp.view) === "lista" ? "lista" : "kanban";
 
-  const [rows, profiles, clients] = await Promise.all([
-    listPipeline({ profileId, clientId, stage, channel, search, includeDiscarded: stage === "discarded" }),
+  const [rows, profiles, clients, staff] = await Promise.all([
+    listPipeline({ profileId, clientId, stage, channel, search, ownerId: ownerParam, includeDiscarded: stage === "discarded" }),
     listProfiles(),
     listClients(),
+    isAdmin ? listStaff() : Promise.resolve([]),
   ]);
+  const recruiters = staff.filter((s) => s.role === "recruiter").map((s) => ({ id: s.id, full_name: s.full_name || s.email }));
+  const ownerId = ownerParam === NO_OWNER || recruiters.some((r) => r.id === ownerParam) ? ownerParam : undefined;
 
   const viewHref = (v: "kanban" | "lista") => {
     const params = new URLSearchParams();
@@ -41,6 +49,7 @@ export default async function CandidatosPage(props: PageProps<"/candidatos">) {
     if (stage) params.set("stage", stage);
     if (channel) params.set("channel", channel);
     if (search) params.set("q", search);
+    if (ownerId) params.set("responsable", ownerId);
     params.set("view", v);
     return `/candidatos?${params.toString()}`;
   };
@@ -96,8 +105,8 @@ export default async function CandidatosPage(props: PageProps<"/candidatos">) {
           </>
         }
       />
-      <Filters values={{ profileId, clientId, stage, channel, search, view }} profiles={profiles} clients={clients} />
-      <PipelineView rows={rows} view={view} stageFilter={stage} />
+      <Filters values={{ profileId, clientId, stage, channel, search, ownerId, view }} profiles={profiles} clients={clients} recruiters={isAdmin ? recruiters : undefined} />
+      <PipelineView rows={rows} view={view} stageFilter={stage} showOwner={isAdmin} />
     </div>
   );
 }

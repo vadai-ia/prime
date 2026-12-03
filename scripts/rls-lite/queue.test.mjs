@@ -75,8 +75,8 @@ check("el admin ve la cola; el reclutador no", (await as(db, admin, () => q(`sel
 // --- avisos de permanencia
 const app = await svc(
   `with c as (insert into public.candidates (full_name, phone_e164) values ('Ana Contratada', '+524491000001') returning id)
-   insert into public.applications (candidate_id, profile_id) select id, $1 from c returning id, assigned_recruiter_id`,
-  [PX],
+   insert into public.applications (candidate_id, profile_id, assigned_recruiter_id) select id, $1, $2::uuid from c returning id, assigned_recruiter_id`,
+  [PX, A.id],
 );
 await svc(`update public.applications set stage = 'hired', hired_at = now() - interval '31 days', start_date = current_date - 31 where id = $1`, [app[0].id]);
 const fus = await svc(`select checkpoint_days, due_at <= current_date as due from public.placement_followups where application_id = $1 order by checkpoint_days`, [app[0].id]);
@@ -87,7 +87,7 @@ const [sent] = await svc(`select public.notify_followups_due() as n`);
 check("avisa el corte vencido", sent.n === 1, `${sent.n}`);
 const who = await svc(`select user_id, title from public.notifications where kind = 'followup_due' order by user_id`);
 const ids = who.map((r) => r.user_id).sort();
-check("le llega al reclutador del candidato y a los admins, no a otro reclutador", ids.length === 2 && ids.includes(admin.id) && ids.includes(A.id) && !ids.includes(B.id), JSON.stringify(who));
+check("le llega al responsable del candidato y a los admins, no a otro reclutador", ids.length === 2 && ids.includes(admin.id) && ids.includes(A.id) && !ids.includes(B.id), JSON.stringify(who));
 check("el aviso dice el corte y el nombre", who[0].title === "Seguimiento de 30 días: ¿sigue Ana Contratada?", who[0].title);
 const [twice] = await svc(`select public.notify_followups_due() as n`);
 check("no repite el aviso al día siguiente", twice.n === 0, `${twice.n}`);

@@ -92,10 +92,12 @@ check("el admin las descarta", adminUpdate.length === 1);
 const again = await as(db, "service", () => q(`select * from public.suggestion_pool($1, 12)`, [PX]));
 check("buscar de nuevo no repite a los ya sugeridos (ni a los descartados)", again.length === 0, JSON.stringify(again));
 
-// --- traer a alguien: postulación normal, la ve el reclutador de la vacante
+// --- traer a alguien: postulación normal, sin responsable hasta que el admin lo elige (0037)
 const brought = await as(db, admin, () => q(`insert into public.applications (candidate_id, profile_id, source_channel) values ($1, $2, 'prime_pool') returning id`, [discarded.id, PX]));
 check("el admin lo trae a la vacante (Bolsa Prime)", brought.length === 1);
-check("desde ahí lo ve el reclutador de la vacante", (await as(db, A, () => q(`select id from public.applications where id = $1`, [brought[0].id]))).length === 1);
+check("entra sin responsable: el reclutador de la vacante todavía no lo ve", (await as(db, A, () => q(`select id from public.applications where id = $1`, [brought[0].id]))).length === 0);
+await as(db, admin, () => q(`update public.applications set assigned_recruiter_id = $1 where id = $2`, [A.id, brought[0].id]));
+check("cuando el admin lo hace responsable, lo ve", (await as(db, A, () => q(`select id from public.applications where id = $1`, [brought[0].id]))).length === 1);
 const blockedBring = await as(db, admin, () => errorOf(() => q(`insert into public.applications (candidate_id, profile_id, source_channel) values ($1, $2, 'prime_pool')`, [vetada.id, PX])));
 check("la lista negra no se puede traer", blockedBring === "candidate_blacklisted", blockedBring ?? "sin error");
 

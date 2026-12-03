@@ -7,6 +7,7 @@ import { can } from "@/lib/auth/permissions";
 import { getApplicationDetail, getCandidateHistory } from "@/lib/queries/pipeline";
 import { listStaff } from "@/lib/queries/users";
 import { getBlacklistEntry } from "@/lib/queries/blacklist";
+import { listVacancyTeams } from "@/lib/queries/assignments";
 import { getMyOutlook } from "@/lib/queries/integrations";
 import { listApplicationFollowups } from "@/lib/queries/followups";
 import { CHANNEL_LABELS } from "@/lib/labels";
@@ -25,6 +26,7 @@ import { Expediente } from "@/components/candidate/expediente";
 import { BlacklistPanel } from "@/components/candidate/blacklist-panel";
 import { PermanenciaPanel } from "@/components/candidate/permanencia-panel";
 import { EditCandidate } from "@/components/candidate/edit-candidate";
+import { AssignedRecruiter } from "@/components/candidate/assigned-recruiter";
 
 // Agendar, mover o cancelar con Outlook espera a Microsoft (hasta 40 s por llamada, más la renovación del token)
 export const maxDuration = 60;
@@ -42,15 +44,17 @@ export default async function CandidatoPage(props: PageProps<"/candidatos/[appli
   if (!detail) notFound();
 
   const { candidate: c, application: a, pipeline: p } = detail;
-  // El reclutador llega aquí si trabaja la vacante (0029); no hay reclutador por candidato.
+  // El reclutador llega aquí solo si es el responsable del postulante (0037); el admin elige al responsable.
   const canBlacklist = can(session.role, "view_blacklist");
-  const [staff, history, query, blacklisted, outlook, followups] = await Promise.all([
+  const canAssign = can(session.role, "manage_assignments");
+  const [staff, history, query, blacklisted, outlook, followups, teams] = await Promise.all([
     listStaff(),
     getCandidateHistory(c.phone_e164),
     props.searchParams,
     canBlacklist ? getBlacklistEntry(c.id) : null,
     getMyOutlook(),
     a.hired_at ? listApplicationFollowups(a.id) : [],
+    canAssign ? listVacancyTeams() : null,
   ]);
   const tab = typeof query.tab === "string" ? query.tab : undefined;
   const docsDone = p.docs_validated ?? 0;
@@ -99,6 +103,7 @@ export default async function CandidatoPage(props: PageProps<"/candidatos/[appli
                 </a>
               )}
             </dl>
+            <AssignedRecruiter applicationId={a.id} recruiterId={a.assigned_recruiter_id} recruiterName={p.assigned_recruiter_name} team={teams ? (teams[a.profile_id] ?? []) : null} />
             <EditCandidate applicationId={a.id} candidate={c} />
           </div>
         </div>

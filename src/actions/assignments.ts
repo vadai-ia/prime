@@ -15,7 +15,8 @@ const recruitersSchema = z.object({
 
 /**
  * Checklist de reclutadores de una vacante (plan §2.3). Solo admin: el reclutador nunca se asigna solo.
- * La RPC deja exactamente los marcados; la base escribe el historial. Quien queda marcado ve a todos los candidatos de la vacante (0029).
+ * La RPC deja exactamente los marcados; la base escribe el historial. Quien queda marcado puede ser responsable de postulantes de la
+ * vacante; a quien se quita se le sueltan los que tenía en proceso (0037).
  */
 export async function setProfileRecruiters(_prev: AssignmentFormState, formData: FormData): Promise<AssignmentFormState> {
   try {
@@ -39,7 +40,7 @@ export async function setProfileRecruiters(_prev: AssignmentFormState, formData:
   revalidatePath(`/perfiles/${parsed.data.profile_id}`);
   revalidatePath("/candidatos");
   revalidatePath("/tablero");
-  return { ok: true, message: count === 0 ? "La vacante quedó sin reclutadores: los candidatos nuevos solo los verá un administrador." : `Guardado. ${count} ${count === 1 ? "reclutador trabaja" : "reclutadores trabajan"} esta vacante.` };
+  return { ok: true, message: count === 0 ? "La vacante quedó sin reclutadores: sus candidatos solo los verá un administrador." : `Guardado. ${count} ${count === 1 ? "reclutador trabaja" : "reclutadores trabajan"} esta vacante. Cada postulante lo ve solo su responsable.` };
 }
 
 const recruiterProfilesSchema = z.object({
@@ -88,7 +89,10 @@ const reassignSchema = z.object({
   recruiter_id: z.string().uuid("Reclutador no válido").nullable(),
 });
 
-/** Reasignar un candidato a otro reclutador de la misma vacante. Solo admin. Sin pantalla desde 0029: la visibilidad es por vacante. */
+/**
+ * Elegir o cambiar al responsable de un postulante, entre quienes trabajan su vacante (select de la ficha). Solo admin:
+ * el responsable es quien lo ve (0037). Vacío = sin responsable, solo lo ve el admin.
+ */
 export async function assignApplicationRecruiter(_prev: AssignmentFormState, formData: FormData): Promise<AssignmentFormState> {
   try {
     await assertPermission("manage_assignments");
@@ -114,5 +118,5 @@ export async function assignApplicationRecruiter(_prev: AssignmentFormState, for
   revalidatePath("/candidatos");
   revalidatePath(`/candidatos/${parsed.data.application_id}`);
   revalidatePath("/tablero");
-  return { ok: true, message: "Candidato reasignado." };
+  return { ok: true, message: parsed.data.recruiter_id ? "Responsable guardado." : "Quedó sin responsable: solo lo ven los administradores." };
 }

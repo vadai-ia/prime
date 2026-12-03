@@ -74,7 +74,7 @@ Decisiones de Next 16 que aplican aquí:
 - **Storage:** todos los buckets privados; acceso por URL firmada de 60 s generada en el servidor tras verificar rol. El cliente no descarga documentos del expediente ni el PDF psicométrico (por confirmar con Prime).
 - **Auditoría:** `application_stage_events` para cada cambio de etapa, `audit_log` para lecturas de documentos y descargas, y `job_profile_assignment_events` para cada cambio de asignación de reclutadores.
 - **Asignación por vacante** (junta del 11 sep 2026). Prime trabaja unas 100 vacantes de 25 clientes con 5 reclutadores que rotan seguido. Un admin marca en el perfil qué reclutadores lo trabajan (checklist, RPC `set_profile_recruiters`) y lo cambia cuando quiera; el reclutador nunca se asigna solo. La visibilidad se hace cumplir en la base: los helpers `app.assigned_profile_ids()`, `app.assigned_client_ids()`, `app.can_access_profile()`, `app.can_access_client()`, `app.can_access_application()` y `app.can_access_candidate()` leen la tabla de asignaciones (no el JWT), así que un cambio aplica en la siguiente consulta, sin volver a entrar. Toda tabla nueva que cuelgue de una vacante o de un candidato usa esos helpers.
-- **La vacante es la unidad** (decisión del 27 oct 2026, migración 0029). Un reclutador asignado a una vacante ve y trabaja a todos sus candidatos, igual que los demás reclutadores de esa vacante. No hay reclutador por candidato: `applications.assigned_recruiter_id` solo guarda quién lo capturó a mano. Quitar a un reclutador de una vacante o desactivarlo solo le quita la vista. Una vacante sin reclutadores solo la ve el admin. Los avisos de un candidato llegan a los admins y a todos los reclutadores de su vacante. Detalle en §12.16.
+- **Un responsable por postulante** (decisión del 2 dic 2026, migración 0037; sustituye a "la vacante es la unidad" del 27 oct, 0029). Una vacante puede tener varios reclutadores, pero cada postulación tiene un responsable (`applications.assigned_recruiter_id`) y solo él y los admins la ven; dos reclutadores de la misma vacante no ven los postulantes del otro. Al responsable lo elige **solo un admin** (select en la ficha y en el alta), entre quienes trabajan la vacante; si un reclutador da de alta a alguien, queda él. Sin reparto automático: lo que entra sin responsable (WhatsApp, sugeridos, alta de un admin que no eligió) solo lo ve el admin hasta que lo asigne. Quitar a un reclutador de una vacante o desactivarlo deja sin responsable a sus postulantes en proceso. Una vacante sin reclutadores solo la ve el admin. Los avisos de un candidato llegan a los admins y a su responsable. Detalle en §12.31.
 - **Permisos solo de admin:** exportar o descargar bases (Excel, PDF), ver la base de candidatos inactivos y ver la lista negra. `app.has_permission()` en SQL y `src/lib/auth/permissions.ts` (`can`, `requirePermission`, `assertPermission`) en la app; los módulos que vengan consultan ahí. `log_audit('export')` rechaza a quien no sea admin.
 
 ### 2.3 Matriz RLS (resumen)
@@ -90,7 +90,7 @@ Decisiones de Next 16 que aplican aquí:
 | `job_profile_assignments` | CRUD (checklist vía `set_profile_recruiters`) | R (solo sus propias filas) | — |
 | `job_profile_assignment_events` | R (escribe el trigger) | — | — |
 | `candidates` | CRUD | CRU (suyos; crea, y lo ve en cuanto lo postula). Borrar es de admin | R vía `applications` visibles |
-| `applications` | CRUD | CRU (de sus vacantes; alta solo en vacantes asignadas) | R (propias con etapa ≥ `psychometric`); decisión vía RPC |
+| `applications` | CRUD | CRU (suyas; alta solo en vacantes asignadas, y queda él de responsable) | R (propias con etapa ≥ `psychometric`); decisión vía RPC |
 | `application_stage_events`, `prefilter_answers` | CRUD | CR (de postulaciones suyas) | R (de applications visibles) |
 | `wa_conversations`, `wa_messages` | CRUD | CRU (de candidatos suyos) | — |
 | `wa_templates` | CRUD | R | — |
@@ -203,7 +203,7 @@ candidates
 applications
   id, candidate_id → candidates, profile_id → job_profiles, unique(candidate_id, profile_id)
   stage application_stage, stage_changed_at, source_channel, applied_at,
-  assigned_recruiter_id → users, assigned_at,        -- quién lo capturó a mano; desde 0029 no decide quién lo ve (§12.16)
+  assigned_recruiter_id → users, assigned_at,        -- responsable del postulante: decide quién lo ve (0037, §12.31)
   commute_minutes int, experience_months int, salary_expectation numeric, available bool, availability_notes,
   prefilter_status, prefilter_result jsonb,           -- [{criterion, answer, ok, required}]
   cv_score int, cv_score_breakdown jsonb, cv_score_version int, cv_scored_at, cv_ai_rationale,
@@ -672,7 +672,7 @@ La junta cambió la regla de que el reclutador ve todo. Prime trabaja unas 100 v
 - **0014 · asignación por vacante.** `job_profile_assignments` (N:M) y `job_profile_assignment_events` (historial por trigger, con actor y origen: manual, usuario desactivado, cambio de rol). RPC `set_profile_recruiters(profile, recruiter_ids[])` para el checklist: solo toca diferencias, altas antes que bajas. Solo se asignan usuarios activos con rol `recruiter`. Desactivar a un usuario o cambiarle el rol lo saca de todas sus vacantes (trigger en `users`); `setUserActive` actualiza `is_active` con la sesión del admin para que el historial registre quién fue.
 - **0014 · visibilidad.** Helpers `app.assigned_profile_ids()`, `app.assigned_client_ids()`, `app.can_access_profile()`, `app.can_access_client()`. Políticas de `clients`, `job_profiles`, `job_profile_ai_configs`, `job_intakes`, `import_batches`, `report_runs` y `users` pasan de "staff" a "admin, o reclutador asignado". Crear vacantes pasa a ser de admin (quien crea decide quién la trabaja); el reclutador sigue capturando levantamientos.
 - **0014 · permisos solo-admin.** `app.has_permission()` con `manage_assignments`, `export`, `view_inactive_candidates`, `view_blacklist`. `log_audit('export')` rechaza a quien no tenga `export`. Todavía no hay nada que exportar ni bases de inactivos o lista negra: la regla queda puesta para que esos módulos la hereden.
-- **0015 · candidatos por reclutador.** `applications.assigned_recruiter_id` y `assigned_at`. Desde 0029 esa columna solo guarda quién capturó al candidato; la visibilidad es por vacante (§12.16).
+- **0015 · candidatos por reclutador.** `applications.assigned_recruiter_id` y `assigned_at`. Entre 0029 y 0037 solo guardó quién capturó al candidato; desde 0037 vuelve a ser el responsable y decide quién lo ve (§12.31).
 - **0015 · políticas.** `candidates`, `applications`, `application_stage_events`, `prefilter_answers`, `wa_*`, `interviews`, `interview_transcripts`, `psychometric_tests`, `candidate_documents` y `placement_followups` pasan a `app.can_access_application()` / `app.can_access_candidate()`. Borrar candidatos queda solo para admin (un candidato puede tener postulaciones con otro reclutador). `find_candidate_by_phone()` resuelve el id de un teléfono existente en el alta manual sin exponer al candidato.
 - **0015 · huecos cerrados.** `v_portal_applications` y `v_portal_documents` dejaban leer todo a cualquier staff (`or app.is_staff()`); ahora filtran con `app.can_access_application()`. `notify_staff()` era ejecutable por cualquier usuario autenticado (incluido un cliente) y avisaba a todo el staff con el nombre del candidato: se revoca a `authenticated` y la decisión del cliente avisa con `app.notify_application()` solo a los admins y a los reclutadores de su vacante.
 - **App.** Pestaña Reclutadores en el perfil (checklist e historial, solo admin), columna de reclutadores en la lista de vacantes, alta de candidato reordenada para RLS acotado, `src/lib/auth/permissions.ts` y `requirePermission` / `assertPermission` en el DAL.
@@ -813,9 +813,11 @@ Prime usa Microsoft 365 (Outlook clásico y New Outlook, Teams). Sustituye a Goo
 - **Reglas:** el teléfono sigue siendo la identidad y es único (si ya es de otra persona, no deja); la CURP también es única. Un teléfono o correo nuevo pasa por `is_blacklisted` como en el alta: al reclutador no se le dice el motivo y al admin le llega el aviso de intento. CURP y RFC se guardan en mayúsculas sin espacios; NSS solo con dígitos.
 - **Registro:** cada edición queda en `audit_log` con `edit_candidate` (migración 0028, archivo `supabase/manual/15_editar_candidato.sql`) contra la postulación desde la que se editó, con los campos que cambiaron y sin sus valores. Se ve en Configuración → Logs técnicos → Accesos y cambios.
 - Pendiente para cuando exista WhatsApp: si cambia el teléfono de alguien con conversación abierta, el contacto de Whaapy (`whaapy_contact_id`) sigue apuntando al número viejo.
-- Desde 0029 lo puede editar cualquier reclutador de la vacante del candidato (§12.16).
+- Desde 0037 lo edita solo el responsable del postulante (y los admins); entre 0029 y 0037 podía cualquier reclutador de la vacante (§12.31).
 
 ### 12.16 El reclutador ve toda su vacante, migración 0029 (27 de octubre de 2026)
+
+> **Sustituida el 2 dic 2026 por §12.31** (un responsable por postulante, migración 0037). Se conserva como historia.
 
 Decisión del usuario: no se asigna reclutador a cada persona; quien trabaja una vacante ve a todos sus postulantes.
 
@@ -979,3 +981,23 @@ Pedido por el usuario el 30 nov: no todas las entrevistas son por Teams.
 - **WhatsApp:** la misma plantilla `confirmacion_entrevista_utility` (decidido con el usuario). En {{4}} va el enlace de Teams, "Presencial en <dirección>" o "Te llamaremos a este número a esa hora." (`PHONE_INTERVIEW_TEXT`). Si una presencial no tiene dirección, la tarea falla sin reintentar y lo dice.
 - **Notas internas:** tabla `interview_notes` (una por entrevista), solo staff con acceso a la postulación (`app.can_access_application`). Van aparte porque el cliente lee la fila completa de `interviews`. Se capturan al agendar y con "Agregar/Editar notas internas" en cada entrevista; vacías se borran. El resultado de la entrevista (`summary` y `score`, botón "Editar resultado") no cambia.
 - Pruebas en `scripts/rls-lite/interview-notes.test.mjs`; archivo manual `23_entrevista_presencial_llamada_notas.sql`.
+
+
+### 12.31 Un responsable por postulante, migración 0037 (2 de diciembre de 2026)
+
+Pedido por el usuario el 2 dic: notó que los reclutadores de una misma vacante se veían los candidatos entre todos (así quedó en 0029). Quiere seguir metiendo a varios reclutadores a una vacante, pero que cada postulante tenga un responsable, elegido en un select. Dos decisiones suyas del mismo día: lo que entra sin responsable **solo lo ve el admin**, y **solo el admin** elige o cambia al responsable.
+
+- **Base** (`supabase/migrations/0037_candidate_owner.sql`, archivo `supabase/manual/24_responsable_por_postulante.sql`):
+  - `app.can_access_application` y `app.can_access_candidate` vuelven a "la postulación es mía y sigo trabajando la vacante" (como en 0015); `applications_select_recruiter` y `applications_update_recruiter` igual. Todo lo que cuelga de la postulación o del candidato (entrevistas y sus notas, psicométrico, documentos, WhatsApp, portal, BI) hereda la regla sin tocar sus políticas.
+  - Sin reparto por turno: `next_recruiter_for_profile` sigue devolviendo null. El trigger de alta de 0015 deja de responsable al reclutador que captura; un admin o el service role pueden mandar `assigned_recruiter_id` (se valida que trabaje la vacante, error 23514) o dejarlo vacío.
+  - `app.guard_application_reassign` (0015) no cambia: solo admin o service role cambian al responsable, y solo a alguien de la vacante.
+  - Quitar a un reclutador de la vacante (o desactivarlo, que borra sus asignaciones) pone en null el responsable de sus postulaciones **en proceso**; contratados y descartados lo conservan como dato, aunque él ya no los ve.
+  - Avisos: `notify_application` a admins y al responsable. `candidate_assigned`: "Postulante sin responsable: …" a los admins cuando entra sin nadie; "Te asignaron a …" al responsable cuando se le asigna (no si lo capturó él).
+- **La misma persona en dos vacantes:** `can_access_candidate` da acceso a la persona a cada responsable de alguna de sus postulaciones, así que comparten sus datos, documentos y conversación de WhatsApp (el teléfono es la identidad). Lo que es por postulación (etapa, entrevistas, psicométrico) no se comparte. El historial por teléfono sigue mostrando a cualquier reclutador vacante, cliente y etapa de las postulaciones ajenas, sin abrirlas.
+- **App:**
+  - Ficha: "Responsable" bajo los datos. El admin lo cambia con un select de los reclutadores de la vacante (`AssignedRecruiter` + `assignApplicationRecruiter`); el reclutador solo lo lee.
+  - Alta individual y carga masiva: el admin elige al responsable (`OwnerSelect`, filtrado por la vacante elegida; en la carga masiva, uno para todo el lote). Al reclutador no se le muestra: queda él.
+  - Candidatos: filtro "Responsable" (con "Sin responsable") y, para el admin, el responsable en cada tarjeta del kanban y en la lista; los que no tienen salen en ámbar. La exportación respeta el filtro y la columna se llama "Responsable".
+  - Tablero y Entrevistas: el filtro por reclutador y la "Carga por reclutador" van por responsable (`src/lib/owner.ts`); "Sin responsable" agrupa lo que solo ve el admin. Se quitó `listRecruiterProfiles`.
+- **Al aplicarlo en producción:** las postulaciones que hoy no tienen responsable (las que entraron entre el 27 oct y el 2 dic sin que un reclutador las capturara) dejan de verlas los reclutadores hasta que un admin las asigne. El archivo manual termina con una fila que dice cuántas son.
+- **Pruebas:** `candidates.test.mjs` reescrito; `admin-tools`, `manual-capture`, `queue`, `suggestions`, `bi-range`, `hired-badge` e `interview-notes` ajustados; caso U en `manual-sql.test.mjs`.

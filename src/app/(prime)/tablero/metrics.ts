@@ -147,15 +147,15 @@ export type RecruiterLoad = { id: string | null; name: string; inProcess: number
 
 /**
  * Carga por reclutador (solo admin): candidatos en proceso y estancados hoy, y contrataciones del
- * periodo, de las vacantes que trabaja cada uno (0029: la vacante es la unidad, no el candidato).
- * Dos reclutadores de la misma vacante cuentan los mismos candidatos. id null = vacantes sin reclutador.
+ * periodo, de los postulantes de los que cada uno es responsable (0037). id null = sin responsable
+ * (o con uno que ya no es reclutador activo): solo los ve el admin y hay que asignarlos.
  */
-export function recruiterLoad(rows: PipelineRow[], r: DayRange, team: { id: string; name: string; profiles: Set<string> }[]): RecruiterLoad[] {
-  const covered = new Set(team.flatMap((t) => [...t.profiles]));
-  const groups = [...team, { id: null, name: "Vacantes sin reclutador", profiles: null }];
+export function recruiterLoad(rows: PipelineRow[], r: DayRange, team: { id: string; name: string }[]): RecruiterLoad[] {
+  const known = new Set(team.map((t) => t.id));
+  const groups: { id: string | null; name: string }[] = [...team, { id: null, name: "Sin responsable" }];
   return groups
     .map((g) => {
-      const mine = rows.filter((row) => (g.profiles ? g.profiles.has(row.profile_id ?? "") : !covered.has(row.profile_id ?? "")));
+      const mine = rows.filter((row) => (g.id ? row.assigned_recruiter_id === g.id : !row.assigned_recruiter_id || !known.has(row.assigned_recruiter_id)));
       const active = mine.filter(isActive);
       return {
         id: g.id,

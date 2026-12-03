@@ -385,5 +385,35 @@ if (OLD && existsSync(OLD)) {
   check("T · al sacarlo de Contratado se le quita", gone.rows[0].hired_badge_at === null);
 }
 
+// --- U. 24 (un responsable por postulante): sobre la base con todo lo anterior, dos veces, sin tocar datos
+{
+  const db = await boot({ upTo: "0036" });
+  const MANUAL_24 = readFileSync(new URL("../../supabase/manual/24_responsable_por_postulante.sql", import.meta.url), "utf8");
+  const REC = "e0000000-0000-4000-8000-000000000001";
+  await db.exec(`
+    insert into public.clients (id, name) values ('a0000000-0000-4000-8000-000000000001', 'Telasist');
+    insert into public.job_profiles (id, client_id, title, status) values ('${PX}', 'a0000000-0000-4000-8000-000000000001', 'Cobranza', 'active');
+    insert into auth.users (id, email, raw_app_meta_data, raw_user_meta_data) values ('${REC}', 'a@t', '{"role":"recruiter"}', '{"full_name":"A"}');
+    insert into public.job_profile_assignments (profile_id, recruiter_id) values ('${PX}', '${REC}');
+    insert into public.candidates (id, full_name, phone_e164) values
+      ('c0000000-0000-4000-8000-000000000006', 'Con responsable', '+524491000006'),
+      ('c0000000-0000-4000-8000-000000000007', 'Sin responsable', '+524491000007');
+    insert into public.applications (id, candidate_id, profile_id, assigned_recruiter_id) values
+      ('d0000000-0000-4000-8000-000000000006', 'c0000000-0000-4000-8000-000000000006', '${PX}', '${REC}'),
+      ('d0000000-0000-4000-8000-000000000007', 'c0000000-0000-4000-8000-000000000007', '${PX}', null);
+  `);
+  const okRows = (rows) => rows.filter((r) => r.orden <= 6);
+  const first = await runManual(db, MANUAL_24);
+  check("U · 24: checklist completo", allOk(okRows(first), 6), missing(okRows(first)));
+  check("U · informa cuántas quedan sin responsable", first.find((r) => r.orden === 7)?.estado === "1", JSON.stringify(first.find((r) => r.orden === 7)));
+  const again = await errorOf(() => runManual(db, MANUAL_24));
+  check("U · 24 por segunda vez no falla", !again, again ?? "");
+  check("U · 24 por segunda vez sigue completo", allOk(okRows(await runManual(db, MANUAL_24)), 6));
+  const kept = await db.query(`select assigned_recruiter_id from public.applications order by id`);
+  check("U · no cambia responsables", kept.rows[0].assigned_recruiter_id === REC && kept.rows[1].assigned_recruiter_id === null, JSON.stringify(kept.rows));
+  const mine = await as(db, { id: REC, role: "recruiter" }, () => db.query(`select id from public.applications`));
+  check("U · el reclutador ve solo la suya", mine.rows.length === 1 && mine.rows[0].id === "d0000000-0000-4000-8000-000000000006", `${mine.rows.length}`);
+}
+
 console.log(failed() === 0 ? "\nTodas las verificaciones pasaron." : `\n${failed()} verificaciones fallaron.`);
 process.exit(failed() === 0 ? 0 : 1);

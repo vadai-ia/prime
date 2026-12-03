@@ -1,6 +1,6 @@
 "use client";
 
-/** Filtro por reclutador (solo admin) de Tablero y Entrevistas. Formulario GET: cambia la URL y el servidor recalcula. `keep` conserva otros filtros (el periodo). */
+/** Filtro por responsable del postulante (solo admin) de Tablero y Entrevistas. Formulario GET: cambia la URL y el servidor recalcula. `keep` conserva otros filtros (el periodo). */
 export function RecruiterFilter({ action, recruiters, value, keep = {} }: { action: string; recruiters: { id: string; full_name: string }[]; value: string; keep?: Record<string, string> }) {
   return (
     <form action={action} method="get">
@@ -20,7 +20,7 @@ export function RecruiterFilter({ action, recruiters, value, keep = {} }: { acti
             {r.full_name}
           </option>
         ))}
-        <option value="sin-asignar">Vacantes sin reclutador</option>
+        <option value="sin-asignar">Sin responsable</option>
       </select>
       <noscript>
         <button type="submit" className="ml-2 text-sm text-forest">

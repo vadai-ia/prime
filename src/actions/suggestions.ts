@@ -88,7 +88,8 @@ async function scorePending(profileId: string) {
 
 /**
  * Traer a un sugerido a la vacante: postulación nueva con canal "Bolsa Prime" y la calificación que
- * ya hizo la IA. Desde ahí la ven los reclutadores de la vacante; la postulación original no cambia.
+ * ya hizo la IA. Entra sin responsable: el admin lo elige en la ficha y desde ahí la ve ese reclutador (0037).
+ * La postulación original no cambia.
  */
 export async function addSuggestion(suggestionId: string): Promise<SuggestionActionState> {
   const session = await authorize();

@@ -136,6 +136,8 @@ const schema = z.object({
   birth_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Fecha de nacimiento no válida").or(blank),
   notes: z.string().trim().max(2000),
   cv_path: z.string(),
+  // Responsable (0037): solo cuenta si quien captura es admin; al reclutador la base lo deja a él.
+  recruiter_id: z.string().uuid("Responsable no válido").or(blank),
 });
 
 function blacklistMessage(role: string) {
@@ -155,7 +157,7 @@ type RegisterResult = { applicationId: string } | { error: string };
 /**
  * Crea (o reutiliza por teléfono) al candidato, lo postula a la vacante en etapa Nuevo, adjunta el CV y
  * encola su score. Lo comparten el alta individual y la carga masiva: misma lista negra, mismos duplicados
- * y la base decide quién lo ve (los reclutadores de la vacante).
+ * y la base decide quién lo ve (su responsable y los admins, 0037).
  */
 async function registerCandidate(session: Session, raw: Record<string, unknown>): Promise<RegisterResult> {
   const parsed = schema.safeParse(raw);
@@ -203,10 +205,12 @@ async function registerCandidate(session: Session, raw: Record<string, unknown>)
     if (error) return { error: error.message };
   }
 
-  // Alta manual: la postulación queda con quien la captura (assigned_recruiter_id); la ven todos los reclutadores de la vacante.
+  // Responsable (0037): si captura un reclutador, la base lo deja a él. El admin lo elige en el select;
+  // si no elige, queda sin responsable y solo la ven los admins.
+  const owner = session.role === "admin" && d.recruiter_id ? { assigned_recruiter_id: d.recruiter_id } : {};
   const { data: application, error: appError } = await supabase
     .from("applications")
-    .insert({ candidate_id: candidateId, profile_id: d.profile_id, source_channel: d.source_channel })
+    .insert({ candidate_id: candidateId, profile_id: d.profile_id, source_channel: d.source_channel, ...owner })
     .select("id")
     .single();
   if (appError) {
@@ -217,6 +221,7 @@ async function registerCandidate(session: Session, raw: Record<string, unknown>)
       await reportBlacklistAttempt(supabase, phone, d.email, d.profile_id);
       return { error: blacklistMessage(session.role) };
     }
+    if (appError.code === "23514") return { error: "Ese responsable no trabaja esta vacante. Elige a otro o agrégalo en la vacante, pestaña Reclutadores." };
     return { error: appError.code === "42501" ? "No tienes asignada esta vacante." : appError.message };
   }
 
@@ -286,6 +291,7 @@ export type BulkCandidateInput = {
   age_reported: string;
   birth_date: string;
   cv_path: string;
+  recruiter_id?: string;
 };
 
 /** Carga masiva: da de alta una fila ya revisada. Devuelve el resultado en lugar de abrir la ficha. */
@@ -296,7 +302,7 @@ export async function createCandidateFromBulk(input: BulkCandidateInput): Promis
   } catch (e) {
     return { error: e instanceof UnauthorizedError ? e.message : "No autorizado" };
   }
-  const result = await registerCandidate(session, { ...input, zone: "", notes: "" });
+  const result = await registerCandidate(session, { ...input, recruiter_id: input.recruiter_id ?? "", zone: "", notes: "" });
   if ("applicationId" in result) {
     revalidatePath("/candidatos");
     revalidatePath("/tablero");

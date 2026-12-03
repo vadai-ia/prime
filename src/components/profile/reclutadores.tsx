@@ -12,7 +12,7 @@ export function Reclutadores({ profileId, data }: { profileId: string; data: Pro
       <Card
         className="lg:col-span-3"
         title="Quién trabaja esta vacante"
-        subtitle="Los reclutadores marcados ven esta vacante, su cliente y a todos sus candidatos."
+        subtitle="Los reclutadores marcados ven esta vacante y su cliente. De los candidatos, cada uno ve solo a los que tiene como responsable; al quitar a alguien, los suyos en proceso quedan sin responsable."
       >
         <RecruiterChecklist profileId={profileId} recruiters={data.recruiters} />
       </Card>

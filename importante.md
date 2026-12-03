@@ -37,6 +37,11 @@ Todo se puede hacer en una sola sesión. Pasos detallados en `microsoft365-pasos
 
 ## 3. El usuario
 
+- [ ] **Un responsable por postulante (2 dic, plan §12.31), sin aplicar en producción.** En este orden:
+  1. Correr `supabase/manual/24_responsable_por_postulante.sql` en el SQL Editor (6 filas en ok; la fila 7 dice cuántas postulaciones en proceso quedan sin responsable) y desplegar el código junto.
+  2. Como admin, en Candidatos → filtro "Sin responsable", abrir cada ficha y elegir al responsable. **Hasta entonces los reclutadores no ven esas postulaciones.**
+  3. Probar con un reclutador: solo ve a los suyos; al darlo de alta él, queda él de responsable.
+  4. Avisarle a Prime del cambio, y revisar quién debe ser admin (hoy son 7 de 12 usuarios y el admin ve todo).
 - [ ] **Probar en producción lo del 27 nov:**
   - sugeridos ("Correlacionar candidatos de otra vacante")
   - WhatsApp `confirmacion_entrevista_utility` y correo al agendar, con un teléfono propio

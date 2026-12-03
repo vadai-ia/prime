@@ -15,7 +15,7 @@ import { attentionReason, needsAttention } from "@/lib/attention";
 import { listProfiles } from "@/lib/queries/profiles";
 import { listInterviews } from "@/lib/queries/interviews";
 import { listStaff } from "@/lib/queries/users";
-import { inRecruiterScope, listRecruiterProfiles } from "@/lib/queries/assignments";
+import { NO_OWNER, ownedBy } from "@/lib/owner";
 import { countFollowups } from "@/lib/queries/followups";
 import { INTERVIEW_TYPE_LABELS, PIPELINE_STAGES, STAGE_LABELS, type Stage } from "@/lib/labels";
 import { daysLabel, fmtDate, fmtDateLong, fmtPct, fmtTime } from "@/lib/format";
@@ -143,18 +143,17 @@ export default async function TableroPage(props: { searchParams: Promise<Search>
   const sp = await props.searchParams;
   const recruiterParam = isAdmin && typeof sp.reclutador === "string" ? sp.reclutador : "";
 
-  const [user, allRows, allInterviews, profiles, staff, followups, byRecruiter] = await Promise.all([
+  const [user, allRows, allInterviews, profiles, staff, followups] = await Promise.all([
     getCurrentUser(),
     listPipeline({ includeDiscarded: true }),
     listInterviews("all"),
     listProfiles({ status: "active" }),
     isAdmin ? listStaff() : Promise.resolve([]),
     countFollowups(),
-    isAdmin ? listRecruiterProfiles() : Promise.resolve(new Map<string, Set<string>>()),
   ]);
 
-  // El filtro por reclutador es de admin y va por las vacantes que trabaja (0029); al reclutador RLS ya le devuelve solo lo suyo.
-  const rows = recruiterParam ? allRows.filter((r) => inRecruiterScope(r.profile_id, recruiterParam, byRecruiter)) : allRows;
+  // El filtro por reclutador es de admin y va por el responsable de cada postulante (0037); al reclutador RLS ya le devuelve solo lo suyo.
+  const rows = recruiterParam ? allRows.filter((r) => ownedBy(r, recruiterParam)) : allRows;
   const visibleApps = new Set(rows.map((r) => r.application_id));
   const interviews = recruiterParam ? allInterviews.filter((i) => visibleApps.has(i.application_id)) : allInterviews;
 
@@ -174,9 +173,9 @@ export default async function TableroPage(props: { searchParams: Promise<Search>
   const unit = trendUnit(range);
   const trend = trendSeries(rows, interviews, range);
   const conversion = stageConversion(appliedIn(rows, range));
-  const team = staff.filter((s) => s.role === "recruiter").map((s) => ({ id: s.id, name: s.full_name, profiles: byRecruiter.get(s.id) ?? new Set<string>() }));
+  const team = staff.filter((s) => s.role === "recruiter").map((s) => ({ id: s.id, name: s.full_name }));
   const load = isAdmin && !recruiterParam ? recruiterLoad(rows, range, team) : [];
-  const loadHref = (id: string | null) => `/tablero?${new URLSearchParams({ ...keepRange, reclutador: id ?? "sin-asignar" }).toString()}`;
+  const loadHref = (id: string | null) => `/tablero?${new URLSearchParams({ ...keepRange, reclutador: id ?? NO_OWNER }).toString()}`;
   const stale = staleRows(rows).slice(0, 6);
   const attention = rows.filter(needsAttention).sort((a, b) => (b.days_in_stage ?? 0) - (a.days_in_stage ?? 0));
 
@@ -375,7 +374,7 @@ export default async function TableroPage(props: { searchParams: Promise<Search>
           </Card>
 
           {load.length > 0 && (
-            <Card title="Carga por reclutador" subtitle={`De las vacantes que trabaja cada uno: en proceso y estancados ahora; contratados ${phrase}`} padded={false}>
+            <Card title="Carga por reclutador" subtitle={`Postulantes de los que cada uno es responsable: en proceso y estancados ahora; contratados ${phrase}`} padded={false}>
               <ul className="divide-y divide-line">
                 {load.map((l) => (
                   <li key={l.id ?? "none"}>

@@ -32,7 +32,7 @@ const DRAG_TYPE = "application/x-prime-application";
  * ficha). Sí se puede arrastrar desde ella, pero antes sale un aviso con motivo: se le quita el
  * distintivo de contratado (0034) y se borra lo que la contratación había fijado (0018).
  */
-export function Kanban({ rows, onlyStage }: { rows: PipelineRow[]; onlyStage?: Stage }) {
+export function Kanban({ rows, onlyStage, showOwner = false }: { rows: PipelineRow[]; onlyStage?: Stage; showOwner?: boolean }) {
   const stages: Stage[] = onlyStage ? [onlyStage] : PIPELINE_STAGES;
   // La tarjeta salta de columna al soltarla; si el servidor la rechaza, regresa sola al terminar la transición.
   const [board, moveCard] = useOptimistic(rows, (current, move: { id: string; stage: Stage }) =>
@@ -120,6 +120,7 @@ export function Kanban({ rows, onlyStage }: { rows: PipelineRow[]; onlyStage?: S
                     key={row.application_id}
                     row={row}
                     today={today}
+                    showOwner={showOwner}
                     isDragging={dragging?.id === row.application_id}
                     onDragStart={(e) => {
                       if (!row.application_id || !row.stage) return;
@@ -170,7 +171,7 @@ function interviewBadges(row: PipelineRow, today: number) {
     });
 }
 
-function KanbanCard({ row, today, isDragging, onDragStart, onDragEnd }: { row: PipelineRow; today: number; isDragging: boolean; onDragStart: (e: DragEvent) => void; onDragEnd: () => void }) {
+function KanbanCard({ row, today, showOwner, isDragging, onDragStart, onDragEnd }: { row: PipelineRow; today: number; showOwner: boolean; isDragging: boolean; onDragStart: (e: DragEvent) => void; onDragEnd: () => void }) {
   const interviews = interviewBadges(row, today);
   const cvTone = row.cv_score !== null && row.cv_threshold !== null ? (row.cv_score >= row.cv_threshold ? "mint" : "amber") : "neutral";
   const showDocs = (row.docs_validated ?? 0) > 0 || row.stage === "documents";
@@ -196,6 +197,14 @@ function KanbanCard({ row, today, isDragging, onDragStart, onDragEnd }: { row: P
       <p className="mt-2 text-[11px] text-ink-faint">
         {row.source_channel ? CHANNEL_LABELS[row.source_channel] : "—"} · {daysLabel(row.days_in_stage)} en etapa
       </p>
+      {showOwner &&
+        (row.assigned_recruiter_name ? (
+          <p className="mt-1 truncate text-[11px] text-ink-muted">Responsable: {row.assigned_recruiter_name}</p>
+        ) : (
+          <div className="mt-1.5" title="Solo lo ven los administradores. Elige al responsable en su ficha.">
+            <Pill tone="amber">Sin responsable</Pill>
+          </div>
+        ))}
       {interviews.length > 0 && (
         <div className="mt-2 flex flex-col items-start gap-1">
           {interviews.map((i) => (

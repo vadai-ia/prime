@@ -11,7 +11,7 @@ import { daysLabel, fmtPhone, timeAgo } from "@/lib/format";
 const th = "px-3 py-2.5 text-left text-xs font-semibold uppercase tracking-wide text-ink-muted";
 const td = "px-3 py-3 align-middle";
 
-export function PipelineList({ rows }: { rows: PipelineRow[] }) {
+export function PipelineList({ rows, showOwner = false }: { rows: PipelineRow[]; showOwner?: boolean }) {
   const router = useRouter();
 
   if (rows.length === 0) {
@@ -25,6 +25,7 @@ export function PipelineList({ rows }: { rows: PipelineRow[] }) {
           <tr>
             <th className={th}>Candidato</th>
             <th className={th}>Vacante</th>
+            {showOwner && <th className={th}>Responsable</th>}
             <th className={th}>Etapa</th>
             <th className={th}>Canal</th>
             <th className={th}>CV</th>
@@ -56,6 +57,7 @@ export function PipelineList({ rows }: { rows: PipelineRow[] }) {
                   <p className="text-ink">{row.profile_title}</p>
                   <p className="text-xs text-ink-muted">{row.client_name}</p>
                 </td>
+                {showOwner && <td className={td}>{row.assigned_recruiter_name ? <span className="text-ink-muted">{row.assigned_recruiter_name}</span> : <Pill tone="amber">Sin responsable</Pill>}</td>}
                 <td className={td}>
                   <div className="flex flex-col items-start gap-1">
                     <StagePill stage={row.stage} />

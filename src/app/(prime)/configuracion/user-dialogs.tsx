@@ -251,7 +251,7 @@ function RoleSection({ user, vacancies, clients }: { user: UserRow; vacancies: n
       </div>
       {changed && user.role === "recruiter" && role !== "recruiter" && (
         <p className="rounded-lg bg-amber-soft px-3 py-2 text-xs text-amber">
-          Saldrá de {vacancies === 1 ? "su vacante" : `sus ${vacancies} vacantes`}; los demás reclutadores de cada una siguen viendo a todos sus candidatos.
+          Saldrá de {vacancies === 1 ? "su vacante" : `sus ${vacancies} vacantes`}; los postulantes que llevaba en proceso quedan sin responsable hasta que se los asignes a alguien más.
         </p>
       )}
       {changed && role === "admin" && (

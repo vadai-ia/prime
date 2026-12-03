@@ -22,32 +22,37 @@ await as(db, admin, () => q(`select public.set_profile_recruiters($1, $2)`, [PX,
 const notes = (kind) => svc(`select user_id, title, body, href, entity_id from public.notifications where kind = $1 order by created_at`, [kind]);
 const person = (name, phone) => svc(`insert into public.candidates (full_name, phone_e164) values ($1, $2) returning id`, [name, phone]).then((r) => r[0].id);
 
-// --- candidato nuevo (0029: entra sin reclutador, avisa a los reclutadores de la vacante)
+// --- candidato nuevo (0037: entra sin responsable; al asignarlo se le avisa al responsable)
 const c1 = await person("Ana Nueva", "+524491000001");
 const [app1] = await as(db, admin, () => q(`insert into public.applications (candidate_id, profile_id) values ($1, $2) returning id, assigned_recruiter_id`, [c1, PX]));
 let assigned = await notes("candidate_assigned");
-check("el admin captura: nadie queda asignado y A recibe el aviso", app1.assigned_recruiter_id === null && assigned.length === 1 && assigned[0].user_id === A.id && assigned[0].title === "Nuevo candidato: Ana Nueva" && assigned[0].body === "Cobranza · Telasist", JSON.stringify(assigned));
+check("el admin captura sin elegir responsable: queda sin responsable y no se avisa a sí mismo", app1.assigned_recruiter_id === null && assigned.length === 0, JSON.stringify(assigned));
+await as(db, admin, () => q(`update public.applications set assigned_recruiter_id = $1 where id = $2`, [A.id, app1.id]));
+assigned = await notes("candidate_assigned");
+check("el admin lo asigna a A: A recibe el aviso", assigned.length === 1 && assigned[0].user_id === A.id && assigned[0].title === "Te asignaron a Ana Nueva" && assigned[0].body === "Cobranza · Telasist", JSON.stringify(assigned));
 
 const c2 = await person("Beto Manual", "+524491000002");
 const [app2] = await as(db, A, () => q(`insert into public.applications (candidate_id, profile_id) values ($1, $2) returning id, assigned_recruiter_id`, [c2, PX]));
 assigned = await notes("candidate_assigned");
-check("si lo captura el reclutador, queda como quien lo capturó y no se avisa a sí mismo", app2.assigned_recruiter_id === A.id && assigned.length === 1, JSON.stringify(assigned));
+check("si lo captura el reclutador, queda de responsable y no se avisa a sí mismo", app2.assigned_recruiter_id === A.id && assigned.length === 1, JSON.stringify(assigned));
 
 await as(db, admin, () => q(`select public.set_profile_recruiters($1, $2)`, [PX, [A.id, B.id]]));
 assigned = await notes("candidate_assigned");
 check("sumar a B a la vacante no manda avisos de candidatos", assigned.length === 1, JSON.stringify(assigned));
 
-// --- entrevista agendada: admins y los reclutadores de la vacante, menos quien la agenda
+// --- entrevista agendada: admins y el responsable, menos quien la agenda; no a B (misma vacante)
 await as(db, A, () => q(`insert into public.interviews (application_id, type, scheduled_at) values ($1, 'prime', '2026-10-22 17:00:00+00')`, [app2.id]));
 const iv = await notes("interview_scheduled");
-const ivTo = iv.map((n) => n.user_id).sort().join();
-check("entrevista agendada: avisa al admin y a B, no a quien la agendó", iv.length === 2 && ivTo === [admin.id, B.id].sort().join() && iv[0].title === "Entrevista Prime agendada: Beto Manual", JSON.stringify(iv));
+check("entrevista agendada por el responsable: avisa al admin, no a B ni a sí mismo", iv.length === 1 && iv[0].user_id === admin.id && iv[0].title === "Entrevista Prime agendada: Beto Manual", JSON.stringify(iv));
 check("con la hora de México", iv[0]?.body === "22/10/2026 11:00 · Cobranza · Telasist", iv[0]?.body);
+await as(db, admin, () => q(`insert into public.interviews (application_id, type, scheduled_at) values ($1, 'client', '2026-10-23 17:00:00+00')`, [app2.id]));
+const iv2 = (await notes("interview_scheduled")).slice(1);
+check("agendada por el admin: avisa al responsable", iv2.length === 1 && iv2[0].user_id === A.id, JSON.stringify(iv2));
 
 // --- documento recibido
 await as(db, A, () => q(`insert into public.candidate_documents (candidate_id, application_id, document_type_key, status, received_via) values ($1, $2, 'ine', 'received', 'upload')`, [c2, app2.id]));
 const docs = await notes("document_received");
-check("documento recibido: avisa al admin y a B con el tipo", docs.length === 2 && docs.some((n) => n.user_id === admin.id) && docs.some((n) => n.user_id === B.id) && docs[0].body === "INE (frente y reverso) · Cobranza · Telasist", JSON.stringify(docs));
+check("documento recibido: avisa al admin con el tipo, no a B", docs.length === 1 && docs[0].user_id === admin.id && docs[0].body === "INE (frente y reverso) · Cobranza · Telasist", JSON.stringify(docs));
 
 // --- intento de registrar a alguien de la lista negra
 const vetada = await person("Persona Vetada", "+524491000009");

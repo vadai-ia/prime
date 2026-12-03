@@ -8,6 +8,7 @@ import { createClient } from "@/lib/supabase/client";
 import { CHANNEL_LABELS } from "@/lib/labels";
 import { AGE_MAX, AGE_MIN } from "@/lib/cv/parse";
 import { buttonPrimaryClass, inputClass, labelClass } from "@/components/ui/form";
+import { OwnerSelect, type OwnerTeams } from "@/components/candidate/owner-select";
 
 type ProfileOption = { id: string; label: string };
 
@@ -40,11 +41,13 @@ const missingRequired = (v: Values) => v.full_name.trim().length < 3 || v.phone.
 /**
  * Carga masiva: cada PDF se sube directo a Storage (URL firmada, como el alta individual), la IA lee sus
  * datos de contacto y se muestran en una tabla editable. "Dar de alta" usa la misma acción que el alta
- * individual: lista negra y duplicados por teléfono; los ven todos los reclutadores de la vacante.
+ * individual: lista negra y duplicados por teléfono. Los ve su responsable: quien los sube si es
+ * reclutador, o el que elija el admin para todo el lote (0037).
  */
-export function BulkUpload({ profiles, defaultProfileId, withAi }: { profiles: ProfileOption[]; defaultProfileId?: string; withAi: boolean }) {
+export function BulkUpload({ profiles, defaultProfileId, withAi, teams }: { profiles: ProfileOption[]; defaultProfileId?: string; withAi: boolean; teams: OwnerTeams | null }) {
   const [profileId, setProfileId] = useState(defaultProfileId ?? "");
   const [channel, setChannel] = useState("pandape");
+  const [ownerId, setOwnerId] = useState("");
   const [rows, setRows] = useState<Row[]>([]);
   const [dragging, setDragging] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -135,7 +138,7 @@ export function BulkUpload({ profiles, defaultProfileId, withAi }: { profiles: P
     // Una por una: cada alta pasa por la lista negra y los duplicados en la base.
     for (const row of ready) {
       patch(row.key, { status: "saving", message: undefined });
-      const result = await createCandidateFromBulk({ profile_id: profileId, source_channel: channel, cv_path: row.path!, ...row.values });
+      const result = await createCandidateFromBulk({ profile_id: profileId, source_channel: channel, cv_path: row.path!, recruiter_id: ownerId, ...row.values });
       if ("error" in result) patch(row.key, { status: "failed", message: result.error });
       else patch(row.key, { status: "saved", applicationId: result.applicationId, message: undefined });
     }
@@ -147,7 +150,15 @@ export function BulkUpload({ profiles, defaultProfileId, withAi }: { profiles: P
       <div className="grid gap-4 rounded-card border border-line bg-surface p-5 shadow-sm sm:grid-cols-2">
         <label className={labelClass}>
           Vacante
-          <select value={profileId} onChange={(e) => setProfileId(e.target.value)} disabled={saving} className={inputClass}>
+          <select
+            value={profileId}
+            onChange={(e) => {
+              setProfileId(e.target.value);
+              setOwnerId("");
+            }}
+            disabled={saving}
+            className={inputClass}
+          >
             <option value="" disabled>
               Selecciona la vacante
             </option>
@@ -168,6 +179,7 @@ export function BulkUpload({ profiles, defaultProfileId, withAi }: { profiles: P
             ))}
           </select>
         </label>
+        {teams && <OwnerSelect team={profileId ? (teams[profileId] ?? []) : null} value={ownerId} onChange={setOwnerId} disabled={saving} className="sm:col-span-2" />}
 
         <label
           onDragOver={(e) => {
@@ -280,7 +292,11 @@ export function BulkUpload({ profiles, defaultProfileId, withAi }: { profiles: P
             <p className="mr-auto text-xs text-ink-muted">
               {!profileId
                 ? "Selecciona la vacante para poder dar de alta."
-                : "Se postulan en etapa Nuevo, los ven todos los reclutadores de la vacante y la IA califica su CV."}
+                : !teams
+                  ? "Se postulan en etapa Nuevo contigo de responsable y la IA califica su CV."
+                  : ownerId
+                    ? "Se postulan en etapa Nuevo con el responsable elegido y la IA califica su CV."
+                    : "Se postulan en etapa Nuevo sin responsable: solo los verán los administradores hasta asignarlos."}
             </p>
             <button
               type="button"

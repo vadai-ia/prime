@@ -33,7 +33,7 @@ const PIPELINE_COLUMNS: Column<PipelineRow>[] = [
   { header: "Etapa", value: (r) => (r.stage ? STAGE_LABELS[r.stage] : null) },
   { header: "Días en la etapa", width: 10, value: (r) => r.days_in_stage },
   { header: "Canal", value: (r) => (r.source_channel ? CHANNEL_LABELS[r.source_channel] : null) },
-  { header: "Reclutador", width: 22, value: (r) => r.assigned_recruiter_name },
+  { header: "Responsable", width: 22, value: (r) => r.assigned_recruiter_name },
   { header: "Score CV", width: 10, value: (r) => r.cv_score },
   { header: "Umbral", width: 10, value: (r) => r.cv_threshold },
   { header: "Prefiltro", value: (r) => (r.prefilter_status ? PREFILTER_LABELS[r.prefilter_status] : null) },
@@ -110,7 +110,7 @@ export async function GET(req: NextRequest) {
     const stage = STAGES.includes(stageParam as Stage) ? (stageParam as Stage) : undefined;
     const channelParam = sp.get("channel");
     const channel = channelParam && channelParam in CHANNEL_LABELS ? (channelParam as SourceChannel) : undefined;
-    const filters = { profileId: str(sp.get("profile")), clientId: str(sp.get("client")), stage, channel, search: str(sp.get("q")) };
+    const filters = { profileId: str(sp.get("profile")), clientId: str(sp.get("client")), stage, channel, search: str(sp.get("q")), ownerId: str(sp.get("responsable")) };
     const rows = await listPipeline({ ...filters, includeDiscarded: stage === "discarded" || sp.get("todos") === "1" });
     const applied = Object.fromEntries(Object.entries({ ...filters, todos: sp.get("todos") === "1" ? "1" : undefined }).filter(([, v]) => v)) as Record<string, string>;
     file = { name: "candidatos", sheet: "Candidatos", entity: "applications", filters: applied, rows: rows.length, build: () => toXlsx("Candidatos", PIPELINE_COLUMNS, rows) };

@@ -21,7 +21,7 @@ const badge = async (id) => (await svc(`select hired_badge_at, hired_application
 const stage = (app, to) => svc(`update public.applications set stage = $2::public.application_stage where id = $1`, [app, to]);
 
 const [c] = await svc(`insert into public.candidates (full_name, phone_e164) values ('Ana', '+524493000001') returning id`);
-const [a1] = await svc(`insert into public.applications (candidate_id, profile_id) values ($1, $2) returning id`, [c.id, PX]);
+const [a1] = await svc(`insert into public.applications (candidate_id, profile_id, assigned_recruiter_id) values ($1, $2, $3) returning id`, [c.id, PX, A.id]);
 const [a2] = await svc(`insert into public.applications (candidate_id, profile_id) values ($1, $2) returning id`, [c.id, PY]);
 
 check("sin contratar no hay distintivo", (await badge(c.id)).hired_badge_at === null);
@@ -59,8 +59,8 @@ const delErr = await errorOf(() => svc(`delete from public.applications where id
 check("borrar la postulación contratada no falla", !delErr, delErr ?? "");
 check("y quita el distintivo", (await badge(c.id)).hired_badge_at === null);
 
-// se ve en v_pipeline (el reclutador ve su vacante)
-const [a3] = await svc(`insert into public.applications (candidate_id, profile_id) values ($1, $2) returning id`, [c2.id, PX]);
+// se ve en v_pipeline (el responsable ve a su postulante)
+const [a3] = await svc(`insert into public.applications (candidate_id, profile_id, assigned_recruiter_id) values ($1, $2, $3) returning id`, [c2.id, PX, A.id]);
 await stage(a3.id, "hired");
 const rows = await as(db, A, () => q(`select application_id, hired_badge_at, hired_application_id from public.v_pipeline where candidate_id = $1`, [c2.id]));
 check("v_pipeline trae el distintivo", rows.length === 1 && rows[0].hired_badge_at !== null && rows[0].hired_application_id === a3.id);

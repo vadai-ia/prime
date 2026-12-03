@@ -1,6 +1,6 @@
 // Reportes por rango de fechas (migración 0033): las funciones bi_* filtran por periodo, sin rango
-// dan lo mismo que las vistas v_bi_*, y respetan la misma visibilidad (el reclutador solo ve sus
-// vacantes, el cliente y el anónimo nada).
+// dan lo mismo que las vistas v_bi_*, y respetan la misma visibilidad (el reclutador solo ve a sus
+// postulantes, el cliente y el anónimo nada).
 import { boot, as, createUser, check, failed, errorOf } from "./harness.mjs";
 
 const db = await boot();
@@ -27,7 +27,7 @@ async function app(profile, applied, discardedAt = null) {
   n += 1;
   return as(db, "service", async () => {
     const [c] = await q(`insert into public.candidates (full_name, phone_e164) values ($1, $2) returning id`, [`P${n}`, `+5244920000${String(n).padStart(2, "0")}`]);
-    const [a] = await q(`insert into public.applications (candidate_id, profile_id, applied_at, source_channel) values ($1, $2, $3, 'facebook') returning id`, [c.id, profile, applied]);
+    const [a] = await q(`insert into public.applications (candidate_id, profile_id, applied_at, source_channel, assigned_recruiter_id) values ($1, $2, $3, 'facebook', $4) returning id`, [c.id, profile, applied, profile === PX ? A.id : null]);
     if (discardedAt) {
       await q(`update public.applications set stage = 'discarded', discard_reason_key = 'no_response', discarded_at = $2 where id = $1`, [a.id, discardedAt]);
     }

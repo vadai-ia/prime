@@ -7,6 +7,15 @@ Escrito el 29 de octubre de 2026; actualizado el **18 de noviembre**. **Léelo p
 
 > Lista de pendientes al día: **`importante.md`**.
 
+## 2 dic: un responsable por postulante (sin commit, sin aplicar en producción)
+
+- El usuario notó que los reclutadores de una misma vacante se veían los candidatos entre todos. Se revisó producción con una consulta de solo lectura: la regla de 0029 estaba bien aplicada; lo que pasaba era la regla misma (visibilidad por vacante) y que 7 de los 12 usuarios son admin.
+- **Cambio de regla (plan §12.31, migración 0037):** la vacante sigue teniendo varios reclutadores, pero cada postulación la ven solo su responsable y los admins. Decidido por el usuario: sin responsable solo la ve el admin, y solo el admin elige o cambia al responsable.
+- **Falta:** correr `supabase/manual/24_responsable_por_postulante.sql`, desplegar y que un admin asigne responsable a lo que quede sin nadie (Candidatos → filtro "Sin responsable"). Pasos en `importante.md` §3.
+- Pantallas: select "Responsable" en la ficha (admin), en Nuevo candidato y en Carga masiva (admin); filtro por responsable en Candidatos; Tablero y Entrevistas filtran por responsable.
+- `applications.assigned_recruiter_id` vuelve a decidir quién ve al postulante. Lo de "Contexto que sigue vigente" más abajo sobre 0029 ya no aplica.
+- Typecheck, eslint, `db:rls-lite` y build pasan.
+
 ## 27 nov: logos y sugeridos de otras vacantes (sin commit, sin probar en producción)
 
 - **Logos**: `public/brand/logo.png` (el del usuario) y sus versiones `logo-light.png` (texto blanco, fondos oscuros), `logo-dark.png` (texto oscuro, fondos claros) y `logo-icon.png` (solo el árbol). En login, menú lateral, barra del celular, `/auth/confirmar`, correos diarios y semanales, PDF semanal (`src/lib/email/logo-pdf.png`, incluido con `outputFileTracingIncludes`) y plantillas de Supabase. Pestaña: `src/app/icon.png` y `apple-icon.png`; se borró `favicon.ico`. **Falta**: copiar `invite.html` y `recovery.html` al dashboard de Supabase; las imágenes de los correos solo se ven ya desplegado.
@@ -154,9 +163,9 @@ Operación diaria ~95 %, portal ~90 %, tablero ~85 %, IA ~40 % (cv_score, profil
 
 ## Contexto que sigue vigente
 
-- **Visibilidad (0029):** el reclutador ve a todos los candidatos de las vacantes que trabaja; sin reclutador por candidato. Hay que avisarle a Prime.
+- **Visibilidad (0037, 2 dic):** cada postulante tiene un responsable y solo él y los admins lo ven; sin responsable, solo el admin. Hay que avisarle a Prime.
 - **Los prompts viven en el código** (`src/lib/ai/prompts/`): se edita, se sube `PROMPT_VERSION` y se despliega.
 - **El teléfono es la identidad:** un CV con un teléfono existente agrega una postulación a esa persona y solo llena sus datos vacíos.
-- `applications.assigned_recruiter_id` solo guarda quién capturó; `assignApplicationRecruiter` y `components/candidate/assigned-recruiter.tsx` quedaron sin pantalla.
+- `applications.assigned_recruiter_id` es el responsable del postulante; el admin lo cambia en la ficha (`assignApplicationRecruiter`, `components/candidate/assigned-recruiter.tsx`).
 - Base hospedada con los archivos manuales **01 a 18** aplicados.
 - **Bloqueado por Prime:** lo de `junta.md`, Fireflies con API, número de WhatsApp y Meta, aviso de privacidad y consentimiento, PDF de Psicotest, CV reales, Excel histórico, logotipo, Grupo Huerta, Chela Chupas y `datos_errores.md`.

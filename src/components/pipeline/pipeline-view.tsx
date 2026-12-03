@@ -5,7 +5,8 @@ import type { Stage } from "@/lib/labels";
 import { Kanban } from "./kanban";
 import { PipelineList } from "./list";
 
-export function PipelineView({ rows, view, stageFilter }: { rows: PipelineRow[]; view: "kanban" | "lista"; stageFilter?: Stage }) {
-  if (view === "lista") return <PipelineList rows={rows} />;
-  return <Kanban rows={rows} onlyStage={stageFilter} />;
+/** `showOwner` (admin): muestra al responsable de cada postulante y marca a los que no tienen. */
+export function PipelineView({ rows, view, stageFilter, showOwner = false }: { rows: PipelineRow[]; view: "kanban" | "lista"; stageFilter?: Stage; showOwner?: boolean }) {
+  if (view === "lista") return <PipelineList rows={rows} showOwner={showOwner} />;
+  return <Kanban rows={rows} onlyStage={stageFilter} showOwner={showOwner} />;
 }

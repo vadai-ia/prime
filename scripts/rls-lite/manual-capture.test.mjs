@@ -22,12 +22,12 @@ await as(db, admin, async () => {
   await q(`select public.set_profile_recruiters($1, $2)`, [PY, [B.id]]);
 });
 
-// La misma persona postulada a X (vacante de A) y a Y (vacante de B)
+// La misma persona postulada a X (responsable A) y a Y (responsable B)
 const PHONE = "+524491234567";
 const { person, appX, appY } = await as(db, "service", async () => {
   const [c] = await q(`insert into public.candidates (full_name, phone_e164) values ('Persona Repetida', $1) returning id`, [PHONE]);
-  const [x] = await q(`insert into public.applications (candidate_id, profile_id) values ($1, $2) returning id`, [c.id, PX]);
-  const [y] = await q(`insert into public.applications (candidate_id, profile_id, applied_at) values ($1, $2, now() - interval '60 days') returning id`, [c.id, PY]);
+  const [x] = await q(`insert into public.applications (candidate_id, profile_id, assigned_recruiter_id) values ($1, $2, $3) returning id`, [c.id, PX, A.id]);
+  const [y] = await q(`insert into public.applications (candidate_id, profile_id, applied_at, assigned_recruiter_id) values ($1, $2, now() - interval '60 days', $3) returning id`, [c.id, PY, B.id]);
   await q(`select public.set_application_stage($1, 'discarded', 'No le interesó', 'withdrew', 'system')`, [y.id]);
   return { person: c.id, appX: x.id, appY: y.id };
 });
