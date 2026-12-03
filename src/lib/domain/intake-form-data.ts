@@ -51,6 +51,67 @@ export function fillEmptyPosition(current: Position, extracted: Position): Posit
   return { ...merged, position: { ...merged.position, openings } };
 }
 
+export type FieldChange = { label: string; /** Lo que había antes, si se reemplazó. */ before?: string };
+export type PositionChanges = { merged: Position; updated: FieldChange[]; filled: FieldChange[] };
+
+// Campos de las secciones II a VII con la etiqueta que ve quien captura (components/profile/position-fields.tsx).
+const FIELDS: [section: Exclude<keyof Position, "activities" | "notes"> | null, key: string, label: string][] = [
+  ["position", "title", "Nombre del puesto"],
+  ["position", "unit", "Unidad o área"],
+  ["position", "reports_to", "Reporta a"],
+  ["position", "openings", "Plazas"],
+  ["position", "work_zone", "Zona de trabajo"],
+  ["position", "objective", "Objetivo del puesto"],
+  ["specs", "age", "Edad"],
+  ["specs", "sex", "Sexo"],
+  ["specs", "marital_status", "Estado civil"],
+  ["specs", "children", "Hijos"],
+  ["specs", "residence", "Residencia"],
+  ["requirements", "education", "Escolaridad"],
+  ["requirements", "experience", "Experiencia"],
+  ["requirements", "languages", "Idiomas"],
+  ["requirements", "knowledge", "Conocimientos"],
+  ["requirements", "systems", "Sistemas"],
+  [null, "activities", "Principales actividades"],
+  ["conditions", "salary", "Sueldo"],
+  ["conditions", "schedule", "Horario"],
+  ["conditions", "modality", "Modalidad"],
+  ["conditions", "travel", "Viajes"],
+  ["conditions", "staff_in_charge", "Personal a cargo"],
+  ["conditions", "benefits", "Prestaciones"],
+  ["conditions", "tools", "Herramientas"],
+  ["competencies", "functional", "Competencias funcionales"],
+  ["competencies", "leadership", "Competencias de liderazgo"],
+  ["competencies", "labor", "Competencias laborales"],
+];
+
+const show = (v: unknown): string =>
+  Array.isArray(v) ? v.map((x) => (isRecord(x) ? (x.level ? `${String(x.name)}: ${String(x.level)}` : String(x.name)) : String(x))).join("; ") : String(v ?? "");
+const normalized = (v: unknown) => show(v).toLowerCase().replace(/\s+/g, " ").trim();
+
+/**
+ * Editar vacante: lo que leyó la IA del descriptivo reemplaza lo capturado. Un campo que el documento no trae
+ * se queda como estaba. Devuelve qué se reemplazó (con lo que había) y qué estaba vacío y se llenó.
+ */
+export function updatePosition(current: Position, extracted: Position): PositionChanges {
+  const cur = current as Record<string, unknown>;
+  const ext = extracted as Record<string, unknown>;
+  const merged: Record<string, unknown> = { ...cur };
+  const updated: FieldChange[] = [];
+  const filled: FieldChange[] = [];
+
+  for (const [section, key, label] of FIELDS) {
+    const before = section ? (isRecord(cur[section]) ? cur[section][key] : undefined) : cur[key];
+    const after = section ? (isRecord(ext[section]) ? ext[section][key] : undefined) : ext[key];
+    if (blank(after) || normalized(before) === normalized(after)) continue;
+    if (blank(before)) filled.push({ label });
+    else updated.push({ label, before: show(before) });
+    if (section) merged[section] = { ...(isRecord(merged[section]) ? merged[section] : {}), [key]: after };
+    else merged[key] = after;
+  }
+  return { merged: merged as Position, updated, filled };
+}
+
 /** Cuántos campos trae lo leído (cada lista cuenta como uno), para decirle a quien captura cuánto se llenó. */
 export function countFilled(form: Position): number {
   const count = (v: unknown): number => (isRecord(v) ? Object.values(v).reduce<number>((n, x) => n + count(x), 0) : blank(v) ? 0 : 1);

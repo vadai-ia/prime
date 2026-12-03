@@ -7,6 +7,13 @@ Escrito el 29 de octubre de 2026; actualizado el **18 de noviembre**. **Léelo p
 
 > Lista de pendientes al día: **`importante.md`**.
 
+## 3 dic: subir descriptivo en Editar vacante (sin commit, sin probar con un archivo real)
+
+- Editar vacante → paso 2 (Puesto): mismo "Subir descriptivo" del levantamiento. La IA lee el PDF o Word y, a diferencia del levantamiento (que solo llena lo vacío), **reemplaza lo capturado** en los pasos 2 a 7 (pedido por el usuario); lo que el documento no trae se queda igual. Lista "Se actualizó" (con lo que había antes) y "Se llenó". No guarda hasta "Guardar cambios". Sin migración. Archivos: `profile-edit-form.tsx`, `job-description-upload.tsx` y `updatePosition` en `intake-form-data.ts`.
+- **La "IA" que contesta por WhatsApp es la de Whaapy, no Claude** (conversación de Ana Paola, vacante Auxiliar de Producción): está encendida sin instrucciones y responde genérico. Falta que el usuario apague "IA activa" en Whaapy → Agente IA → Control. El agente de prefiltro propio sigue sin programar.
+- Nombre de `admin@prime.com` → Xavier Rebolledo: se le dio el SQL al usuario; no confirmó si lo corrió.
+- Typecheck, eslint, `db:rls-lite` y build pasan.
+
 ## 2 dic: un responsable por postulante (sin commit, sin aplicar en producción)
 
 - El usuario notó que los reclutadores de una misma vacante se veían los candidatos entre todos. Se revisó producción con una consulta de solo lectura: la regla de 0029 estaba bien aplicada; lo que pasaba era la regla misma (visibilidad por vacante) y que 7 de los 12 usuarios son admin.

@@ -1,13 +1,18 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useState } from "react";
+import { flushSync } from "react-dom";
 import { updateProfile } from "@/actions/profiles";
 import { StepperFooter, StepperHeader, useFormStepper } from "@/components/profile/form-stepper";
+import { JobDescriptionUpload } from "@/components/profile/job-description-upload";
 import { Area, PositionFields, Section, type PositionDefaults } from "@/components/profile/position-fields";
 import { buttonPrimaryClass, inputClass, labelClass } from "@/components/ui/form";
 import { CHANNEL_LABELS, PROFILE_STATUS_LABELS } from "@/lib/labels";
 import type { Enums } from "@/lib/db/types";
-import type { ProfileRelation } from "@/lib/domain/json";
+import { positionFromFormData, updatePosition } from "@/lib/domain/intake-form-data";
+import type { IntakeForm, ProfileRelation } from "@/lib/domain/json";
+
+type Position = Omit<IntakeForm, "company">;
 
 const STATUSES: Enums<"profile_status">[] = ["active", "paused", "closed", "intake"];
 
@@ -25,12 +30,38 @@ export type PublishingDefaults = {
 export function ProfileEditForm({ profileId, status, defaults, publishing }: { profileId: string; status: Enums<"profile_status">; defaults: PositionDefaults; publishing: PublishingDefaults }) {
   const [state, action, pending] = useActionState(updateProfile, undefined);
   const stepper = useFormStepper();
+  // Lo leído del descriptivo: cambia la key de las secciones II a VII para remontarlas con los valores nuevos.
+  const [position, setPosition] = useState({ defaults, version: 0 });
+
+  /**
+   * A diferencia del levantamiento, aquí lo leído reemplaza lo capturado (lo que el documento no trae se
+   * queda igual) y se le dice a quien edita qué se actualizó y qué se llenó. Nada se guarda hasta "Guardar cambios".
+   */
+  function applyDescription(extracted: Position) {
+    const form = stepper.formRef.current;
+    if (!form) return { updated: [], filled: [] };
+    const data = new FormData(form);
+    const current = positionFromFormData(data, String(data.get("title") ?? "").trim());
+    const { merged, updated, filled } = updatePosition(current, extracted);
+    if (updated.length + filled.length > 0) {
+      const { position: fields, ...rest } = merged;
+      // Sincrónico para medir el avance con los campos ya pintados.
+      flushSync(() => setPosition((p) => ({ defaults: { ...rest, ...fields }, version: p.version + 1 })));
+      stepper.remeasure();
+    }
+    return { updated, filled };
+  }
 
   return (
     <form action={action} {...stepper.formProps} className="space-y-5">
       <input type="hidden" name="profile_id" value={profileId} />
 
       <StepperHeader steps={STEPS} stepper={stepper} />
+
+      {/* Oculto fuera del paso 2, sin desmontarlo: el aviso de lo que se llenó sigue ahí al volver. */}
+      <div hidden={stepper.step !== 2}>
+        <JobDescriptionUpload onRead={applyDescription} action="actualiza la vacante con lo que traiga" />
+      </div>
 
       <Section number="I" title="Estado de la vacante" step={1} hidden={stepper.step !== 1} hint="Una vacante cerrada ya no recibe candidatos nuevos; los que tiene se conservan.">
         <label className={labelClass}>
@@ -45,7 +76,7 @@ export function ProfileEditForm({ profileId, status, defaults, publishing }: { p
         </label>
       </Section>
 
-      <PositionFields defaults={defaults} withNotes={false} step={stepper.step} />
+      <PositionFields key={position.version} defaults={position.defaults} withNotes={false} step={stepper.step} />
 
       <Section number="VIII" title="Relaciones, proceso y publicación" step={8} hidden={stepper.step !== 8} hint="Una por línea. En relaciones, con quién y después de dos puntos para qué.">
         <Area
