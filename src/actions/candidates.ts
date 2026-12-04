@@ -225,12 +225,15 @@ async function registerCandidate(session: Session, raw: Record<string, unknown>)
 
   // Con la postulación creada el candidato ya es visible: se completan sus datos vacíos y se adjunta el CV.
   let patch: Partial<typeof details> & { cv_file_path?: string; cv_text?: string | null } = {};
+  // Una persona ya registrada trae su CV: se califica contra esta vacante aunque no se suba otro.
+  let hasCv = Boolean(d.cv_path);
   if (existingId) {
     const { data: existing } = await supabase
       .from("candidates")
-      .select("email, municipality, zone, education_level, age_reported, birth_date, notes")
+      .select("email, municipality, zone, education_level, age_reported, birth_date, notes, cv_file_path, cv_text")
       .eq("id", candidateId)
       .maybeSingle();
+    if (existing?.cv_file_path || existing?.cv_text) hasCv = true;
     if (existing) patch = Object.fromEntries(Object.entries(details).filter(([k, v]) => v !== null && existing[k as keyof typeof details] === null));
   }
   if (d.cv_path) {
@@ -245,7 +248,7 @@ async function registerCandidate(session: Session, raw: Record<string, unknown>)
   // Score del CV por la cola (tasks.md §3): se encola ya autorizado el alta y se corre en cuanto se
   // responde (10 a 20 s de Claude; el reclutador ya está en la ficha). Si falla, el cron lo reintenta
   // y, si no se puede (falta el CV o los pesos), se califica desde la ficha.
-  if (d.cv_path && aiEnabled()) {
+  if (hasCv && aiEnabled()) {
     try {
       const taskId = await enqueue("cv_score", { application_id: application.id }, { dedupeKey: `cv_score:${application.id}` });
       after(() => runTaskNow(taskId).then(() => undefined, (e) => console.error("cv_score", application.id, e)));
@@ -447,4 +450,86 @@ export async function checkCandidatePhone(rawPhone: string): Promise<CandidateHi
   const supabase = await createClient();
   const { data } = await supabase.rpc("candidate_history_by_phone", { p_phone: phone });
   return data ?? [];
+}
+
+export type CandidateSearchHit = {
+  id: string;
+  full_name: string;
+  phone: string;
+  email: string | null;
+  municipality: string | null;
+  zone: string | null;
+  education_level: string | null;
+  age_reported: number | null;
+  birth_date: string | null;
+  has_cv: boolean;
+  /** Postulación suya desde la que se abre el CV (la ruta /candidatos/[id]/cv vuelve a pasar por RLS). */
+  cv_application_id: string | null;
+  history: CandidateHistoryRow[];
+};
+
+const SEARCH_LIMIT = 8;
+
+/**
+ * Buscador del alta: personas ya registradas por nombre, teléfono o correo, con sus postulaciones.
+ * Lee con la sesión del usuario, así que RLS decide (plan §2.3): el admin encuentra a todos y el
+ * reclutador solo a las personas de las que es responsable. No crea ni cambia nada.
+ */
+export async function searchCandidates(rawQuery: string): Promise<CandidateSearchHit[]> {
+  try {
+    await assertStaff();
+  } catch {
+    return [];
+  }
+  const q = rawQuery.trim().slice(0, 80);
+  if (q.length < 3 || MOCK) return [];
+
+  const supabase = await createClient();
+  let query = supabase
+    .from("candidates")
+    .select("id, full_name, phone_e164, email, municipality, zone, education_level, age_reported, birth_date, cv_file_path")
+    .order("full_name")
+    .limit(SEARCH_LIMIT);
+
+  const digits = q.replace(/\D/g, "");
+  if (q.includes("@")) {
+    query = query.ilike("email", `%${q.replace(/[^\w.@+-]/g, "")}%`);
+  } else if (digits.length >= 4 && /^[\d\s()+-]+$/.test(q)) {
+    // Con o sin +52: se compara con los últimos 10 dígitos.
+    query = query.ilike("phone_e164", `%${digits.slice(-10)}%`);
+  } else {
+    // Cada palabra tiene que estar en el nombre. Vocales y ñ se comparan con comodín para que
+    // "jose" encuentre a "José" (ilike no ignora acentos).
+    const words = q
+      .split(/\s+/)
+      .map((w) => w.replace(/[^\p{L}]/gu, ""))
+      .filter((w) => w.length >= 2)
+      .slice(0, 5);
+    if (words.length === 0) return [];
+    for (const w of words) query = query.ilike("full_name", `%${w.replace(/[aeiouáéíóúüñn]/gi, "_")}%`);
+  }
+
+  const { data, error } = await query;
+  if (error || !data) return [];
+
+  return Promise.all(
+    data.map(async (c) => {
+      const { data: history } = await supabase.rpc("candidate_history_by_phone", { p_phone: c.phone_e164 });
+      const rows: CandidateHistoryRow[] = history ?? [];
+      return {
+        id: c.id,
+        full_name: c.full_name,
+        phone: c.phone_e164,
+        email: c.email,
+        municipality: c.municipality,
+        zone: c.zone,
+        education_level: c.education_level,
+        age_reported: c.age_reported,
+        birth_date: c.birth_date,
+        has_cv: Boolean(c.cv_file_path),
+        cv_application_id: rows.find((r) => r.is_mine)?.application_id ?? null,
+        history: rows,
+      };
+    }),
+  );
 }

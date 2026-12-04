@@ -1002,3 +1002,11 @@ Pedido por el usuario el 2 dic: notó que los reclutadores de una misma vacante 
   - Tablero y Entrevistas: el filtro por reclutador y la "Carga por reclutador" van por responsable (`src/lib/owner.ts`); "Sin responsable" agrupa lo que solo ve el admin. Se quitó `listRecruiterProfiles`.
 - **Al aplicarlo en producción:** las postulaciones que hoy no tienen responsable (las que entraron entre el 27 oct y el 2 dic sin que un reclutador las capturara) dejan de verlas los reclutadores hasta que un admin las asigne. El archivo manual termina con una fila que dice cuántas son.
 - **Pruebas:** `candidates.test.mjs` reescrito; `admin-tools`, `manual-capture`, `queue`, `suggestions`, `bi-range`, `hired-badge` e `interview-notes` ajustados; caso U en `manual-sql.test.mjs`.
+
+### Buscar candidato en el alta (4 de diciembre de 2026)
+
+Pedido por el usuario para postular a una persona ya registrada a otra vacante (de cualquier cliente) sin recapturarla.
+
+- `Candidatos → Nuevo` abre con "Buscar candidato" (`src/app/(prime)/candidatos/nuevo/candidate-search.tsx`): por nombre, teléfono o correo. Cada resultado desglosa sus postulaciones (vacante, cliente, etapa, motivo de descarte, fecha) y enlaza su CV. "Usar" llena el formulario; al guardar, `registerCandidate` reutiliza a la persona por teléfono y le crea la postulación nueva. La original no cambia.
+- `searchCandidates` (`src/actions/candidates.ts`) lee `candidates` con la sesión del usuario: RLS decide (§2.3). El admin encuentra a todos; el reclutador solo a las personas de las que es responsable. El desglose sale de `candidate_history_by_phone` (misma divulgación acotada de 0016) y el CV se abre por `/candidatos/[id]/cv` con una postulación suya.
+- Una persona ya registrada con CV se califica (`cv_score`) contra la vacante nueva aunque no se suba otro archivo; antes solo se calificaba si se subía un PDF en el alta.

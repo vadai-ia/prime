@@ -2,7 +2,8 @@
 
 import { useActionState, useState, type DragEvent } from "react";
 import { FileText, Upload } from "lucide-react";
-import { checkCandidatePhone, createCandidate, readCv, readCvWithAi, startCvUpload } from "@/actions/candidates";
+import { checkCandidatePhone, createCandidate, readCv, readCvWithAi, startCvUpload, type CandidateSearchHit } from "@/actions/candidates";
+import { CandidateSearch } from "./candidate-search";
 import { AGE_MAX, AGE_MIN, type CvFields } from "@/lib/cv/parse";
 import { CandidateHistory } from "@/components/candidate/history";
 import type { CandidateHistoryRow } from "@/lib/queries/types";
@@ -36,6 +37,8 @@ export function CandidateForm({ profiles, defaultProfileId, teams }: { profiles:
   const [cv, setCv] = useState<CvState>({ status: "idle" });
   const [dragging, setDragging] = useState(false);
   const [history, setHistory] = useState<CandidateHistoryRow[]>([]);
+  // Persona ya registrada elegida en "Buscar candidato": su CV ya está guardado.
+  const [existing, setExisting] = useState<CandidateSearchHit | null>(null);
 
   const busy = cv.status === "uploading" || cv.status === "reading";
 
@@ -44,7 +47,27 @@ export function CandidateForm({ profiles, defaultProfileId, teams }: { profiles:
     setHistory(phone.replace(/\D/g, "").length >= 10 ? await checkCandidatePhone(phone) : []);
   }
 
+  /** Llena el formulario con una persona ya registrada. Al guardar se le agrega la postulación (el teléfono la identifica). */
+  function fillFrom(hit: CandidateSearchHit) {
+    setValues({
+      full_name: hit.full_name,
+      phone: hit.phone,
+      email: hit.email ?? "",
+      municipality: hit.municipality ?? "",
+      zone: hit.zone ?? "",
+      education_level: hit.education_level ?? "",
+      age_reported: hit.age_reported === null ? "" : String(hit.age_reported),
+      birth_date: hit.birth_date ?? "",
+      notes: "",
+    });
+    setFromCv(new Set());
+    setHistory(hit.history);
+    setExisting(hit);
+  }
+
   function edit(field: Field, value: string) {
+    // Con otro teléfono ya es otra persona.
+    if (field === "phone") setExisting(null);
     setValues((v) => ({ ...v, [field]: value }));
     setFromCv((s) => new Set([...s].filter((f) => f !== field)));
   }
@@ -115,6 +138,8 @@ export function CandidateForm({ profiles, defaultProfileId, teams }: { profiles:
 
   return (
     <form action={action} className="space-y-6">
+      <CandidateSearch onPick={fillFrom} />
+
       <fieldset className="grid gap-4 sm:grid-cols-2">
         <legend className="mb-3 text-sm font-semibold text-forest">Postulación</legend>
         <label className={labelClass}>
@@ -184,6 +209,11 @@ export function CandidateForm({ profiles, defaultProfileId, teams }: { profiles:
             }}
           />
         </label>
+        {existing && cv.status === "idle" && (
+          <p role="status" className="mt-3 rounded-lg bg-mint px-3 py-2 text-sm text-forest">
+            {existing.has_cv ? `${existing.full_name} ya tiene su CV guardado: no hace falta subirlo. Si subes otro, reemplaza al anterior.` : `${existing.full_name} no tiene CV guardado. Puedes subirlo aquí.`}
+          </p>
+        )}
         {cv.status === "done" && (
           <p role="status" className={`mt-3 ${cv.tone === "ok" ? alertSuccessClass : "rounded-lg bg-amber-soft px-3 py-2 text-sm text-ink"}`}>
             {cv.message}
