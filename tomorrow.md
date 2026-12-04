@@ -7,7 +7,9 @@ Escrito el 29 de octubre de 2026; actualizado el **18 de noviembre**. **Léelo p
 
 > Lista de pendientes al día: **`importante.md`**.
 
-## 3 dic: subir descriptivo en Editar vacante (sin commit, sin probar con un archivo real)
+## 3 dic: subir descriptivo en Editar vacante e IA de Whaapy (push hecho por el usuario; falta probar en producción)
+
+- **Probar ya desplegado:** (1) mandar un texto desde la ficha y ver que la tarjeta "IA de Whaapy" pase a Apagada; si dice "Enviado, pero no se pudo apagar la IA…", a la llave le falta `conversations:write`. (2) Botón Encender/Apagar IA. (3) Una plantilla no debe apagarla. (4) Subir un descriptivo real en Editar vacante → paso 2. El usuario tiene un prompt completo para pegar en Whaapy → Agente IA (horarios fijos, sin inventar datos).
 
 - Editar vacante → paso 2 (Puesto): mismo "Subir descriptivo" del levantamiento. La IA lee el PDF o Word y, a diferencia del levantamiento (que solo llena lo vacío), **reemplaza lo capturado** en los pasos 2 a 7 (pedido por el usuario); lo que el documento no trae se queda igual. Lista "Se actualizó" (con lo que había antes) y "Se llenó". No guarda hasta "Guardar cambios". Sin migración. Archivos: `profile-edit-form.tsx`, `job-description-upload.tsx` y `updatePosition` en `intake-form-data.ts`.
 - **La "IA" que contesta por WhatsApp es la de Whaapy, no Claude** (conversación de Ana Paola, vacante Auxiliar de Producción): está encendida sin instrucciones y responde genérico. El agente de prefiltro propio sigue sin programar.

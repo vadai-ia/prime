@@ -178,7 +178,7 @@ La cola vive en Postgres (`enqueue_task`, `claim_scheduled_tasks`, `finish_sched
 
 - **`followups_due`** · **hecho.** Diario a las 8:00: avisa al reclutador y a los admins cuando vence un corte de permanencia (30, 90 o 180 días), una sola vez por corte.
 
-- **`wa_first_contact`.** ✅ (23 nov, plan §12.22) Template de primer contacto con el aviso de privacidad, automático al dar de alta. Por ahora abre la conversación en flujo `manual`; pasa a `prefilter` cuando exista el agente.
+- **`wa_first_contact`.** ✅ (23 nov, plan §12.22) Template de primer contacto con el aviso de privacidad, automático al dar de alta (retirado el 4 dic 2026 del alta y de Sugeridos: ya nadie lo encola). Por ahora abre la conversación en flujo `manual`; pasa a `prefilter` cuando exista el agente.
 - **`wa_send`.** Manda un texto, template o botones; si la ventana de 24 horas cerró, cambia a template. Toca Whaapy.
 - **`wa_reminder`.** ✅ (23 nov, plan §12.22, como `wa_psych_reminder` y `wa_docs_reminder` con el barrido `wa_reminders`) Recordatorio a las 12 horas (psicométrico) o 24 horas (documentos); segundo a las 48 horas.
 - **`cv_score`** · **hecho.** El alta la encola y la corre en cuanto responde; si falla, el cron la reintenta (3 intentos). Toca Anthropic y Storage.

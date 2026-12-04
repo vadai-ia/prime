@@ -141,7 +141,7 @@ export function Sugeridos({
       </Card>
 
       {open.length > 0 && (
-        <Card padded={false} title="Sugeridos" subtitle="Del más al menos parecido. Agregar crea una postulación nueva en esta vacante (canal Bolsa Prime) y le manda el primer contacto por WhatsApp.">
+        <Card padded={false} title="Sugeridos" subtitle="Del más al menos parecido. Agregar crea una postulación nueva en esta vacante (canal Bolsa Prime).">
           <ul className="divide-y divide-line">
             {open.map((s) => (
               <SuggestionRow key={s.id} s={s} threshold={threshold} />

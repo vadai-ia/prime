@@ -204,7 +204,7 @@ export const HANDLERS = {
       sweepTeamsTranscripts(admin, async (id) => !!(await enqueueOnce(admin, "teams_transcript", { interview_id: id }, `teams_transcript:${id}:${new Date().toISOString().slice(0, 10)}`, 4))),
   }),
 
-  /** Primer contacto con aviso de privacidad. Lo encola el alta del candidato (individual o masiva). */
+  /** Primer contacto con aviso de privacidad. Desde el 4 dic 2026 nadie lo encola (ni el alta ni Sugeridos); queda para el agente de prefiltro. */
   wa_first_contact: handler({
     label: "WhatsApp: primer contacto",
     payload: z.object({ application_id: z.string().uuid() }),

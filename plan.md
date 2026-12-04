@@ -501,7 +501,7 @@ date-fns date-fns-tz             # Microsoft Graph con fetch y client credential
 ### 6.1 Alta de candidato → prefiltro → score de CV
 
 1. Reclutador sube CV (PDF), teléfono, canal y vacante (uno o en lote). Se crea `candidates` + `applications` en `new`. La ven todos los reclutadores de la vacante (0029); si la captura un reclutador a mano, queda registrado como quien la capturó. Pendiente de rediseño: la junta del 11 sep pidió entrada por WhatsApp inbound (el candidato escribe primero y el agente pide el CV).
-2. Se encola `cv_score` (Claude lee el PDF contra `job_profile_ai_configs`) y `wa_first_contact` (template de primer contacto + aviso de privacidad).
+2. Se encola `cv_score` (Claude lee el PDF contra `job_profile_ai_configs`). El alta no manda WhatsApp (desde el 4 dic 2026, §12.22).
 3. El candidato responde → `message.received` → `webhook_events` → tarea `prefilter_reply`: carga `flow_state`, valida la respuesta contra la regla, guarda `prefilter_answers`, decide siguiente pregunta o cierre.
 4. Al terminar: todas las reglas pasan → etapa `cv_review` y se ofrece agenda; una regla bloqueante falla → `discarded` con mensaje cortés; una regla en modo alerta falla → `prefilter_status = exception` y aparece en "Requiere tu atención".
 5. Con `cv_score ≥ cv_threshold` y prefiltro aprobado, el reclutador agenda (o se agenda solo si Prime lo autoriza).
@@ -869,11 +869,11 @@ Decisión del usuario: no se asigna reclutador a cada persona; quien trabaja una
 
 ### 12.22 WhatsApp automático al candidato (23 de noviembre de 2026)
 
-Decidido con el usuario el 23 nov: primer contacto automático al dar de alta, casilla marcada al descartar, aviso de privacidad en `https://catch-your-talent-sa-cv.pandape.computrabajo.com/Privacy` (`PRIVACY_NOTICE_URL`). Pandapé (la integración del ATS) queda fuera del alcance.
+Decidido con el usuario el 23 nov: primer contacto automático al dar de alta (**retirado el 4 dic 2026: ni el alta ni Sugeridos mandan nada por WhatsApp**), casilla marcada al descartar, aviso de privacidad en `https://catch-your-talent-sa-cv.pandape.computrabajo.com/Privacy` (`PRIVACY_NOTICE_URL`). Pandapé (la integración del ATS) queda fuera del alcance.
 
 - `src/lib/whatsapp/system-send.ts`: `sendSystemTemplate()` manda una plantilla del sistema (service role), la guarda en `wa_messages` con `sent_by = 'system'` en la conversación más reciente del candidato y valida que la plantilla esté aprobada y tenga las variables esperadas. Nombres por variable de entorno (`variables.md`).
 - `src/lib/whatsapp/candidate-flows.ts`, tareas de la cola:
-  - `wa_first_contact`: lo encola `registerCandidate` (alta individual y carga masiva), una vez por postulación. No sale si ya está descartada o contratada.
+  - `wa_first_contact`: **desde el 4 dic 2026 nadie lo encola**: ni el alta (`registerCandidate`, individual y carga masiva) ni "Agregar a la vacante" desde Sugeridos (`src/actions/suggestions.ts`). El handler y `enqueueFirstContact` se conservan para el agente de prefiltro. El aviso de privacidad ya no le llega solo al candidato.
   - `wa_psych_link`: lo encola `savePsychSent` con la casilla "Mandar el enlace por WhatsApp" (marcada). Una vez por enlace; si se corrige el enlace, sale el nuevo. Sin fecha límite capturada pone 2 días y la guarda.
   - `wa_psych_reminder`: a las 12 h y a las 48 h de mandar el enlace, mientras no tenga resultado ni haya pasado la fecha límite. Reusa `enlace_psicometrico_utility`.
   - `wa_docs_request`: al pasar a Documentos (`setStage`, desde la ficha o el tablero) manda la lista de obligatorios que faltan (`document_types.required`; recibido, en revisión o validado ya cuentan).
@@ -918,9 +918,9 @@ Decidido con el usuario el 27 nov: la IA puede proponer para una vacante a perso
 - **Cómo se elige**: columna `candidates.cv_tsv` (texto del CV en español, índice GIN) contra el puesto (pesa doble), requisitos y actividades de la vacante. Los 12 más parecidos pasan a la IA, que los califica con el mismo prompt y pesos del score del CV (`scoreCvAgainstProfile` en `tasks/score-cv.ts`; `ai_runs` con `entity_type = 'profile_suggestion'`). Un CV sin texto extraído (PDF escaneado) no entra.
 - **Cola**: `profile_suggestions` arma la lista y encola un `suggestion_score` por sugerido. El botón **"Correlacionar candidatos de otra vacante"** del menú de la vacante (solo admin) abre la pestaña **Sugeridos** y corre todo al responder (6 a la vez, `maxDuration = 60`); lo que no alcance lo retoma la cola. La lista se refresca sola mientras califica. Requiere la evaluación de IA de la vacante.
 - Cada sugerido muestra **todas sus postulaciones** en Prime (vacante, cliente, etapa o motivo de descarte y fecha), con enlace a cada ficha.
-- **Agregar a la vacante**: postulación nueva con canal "Bolsa Prime" (`prime_pool`) y el score ya calculado; sale el primer contacto por WhatsApp (§12.22). La postulación original no cambia. Desde ese momento la ven los reclutadores de la vacante.
+- **Agregar a la vacante**: postulación nueva con canal "Bolsa Prime" (`prime_pool`) y el score ya calculado; no se le manda WhatsApp (el primer contacto se retiró el 4 dic 2026, §12.22). La postulación original no cambia. Desde ese momento la ven los reclutadores de la vacante.
 - Tabla `profile_candidate_suggestions` (RLS: solo admin lee y actualiza; la cola inserta). Archivo manual `19_sugeridos_otras_vacantes.sql`. Pruebas en `scripts/rls-lite/suggestions.test.mjs` y caso R de `manual-sql.test.mjs`.
-- **Pendiente con Prime**: confirmar que el aviso de privacidad cubre ofrecer al candidato en vacantes de otros clientes (LFPDPPP). El primer contacto por WhatsApp ya le manda el aviso con la vacante nueva.
+- **Pendiente con Prime**: confirmar que el aviso de privacidad cubre ofrecer al candidato en vacantes de otros clientes (LFPDPPP). Desde el 4 dic 2026 ya no sale el primer contacto por WhatsApp, así que el aviso no le llega con la vacante nueva.
 
 ### 12.26 Correo de confirmación al agendar una entrevista (27 de noviembre de 2026)
 

@@ -9,8 +9,6 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { aiEnabled } from "@/lib/ai/client";
 import { enqueue, runTaskNow } from "@/lib/queue/run";
 import { suggestionScoreKey } from "@/lib/queue/handlers";
-import { triggerWhatsApp } from "@/lib/whatsapp/trigger";
-import { enqueueFirstContact } from "@/lib/whatsapp/candidate-flows";
 import { MOCK, MOCK_WRITE_ERROR } from "@/lib/mock";
 
 // Candidatos sugeridos de otras vacantes (plan §12.25). Todo aquí es solo admin (suggest_candidates):
@@ -138,9 +136,6 @@ export async function addSuggestion(suggestionId: string): Promise<SuggestionAct
     .from("profile_candidate_suggestions")
     .update({ status: "added", added_application_id: application.id, decided_by: session.userId, decided_at: new Date().toISOString() })
     .eq("id", s.id);
-
-  // Mismo primer contacto que un alta: aviso de privacidad y la vacante nueva (plan §12.22).
-  await triggerWhatsApp("primer contacto", (admin) => enqueueFirstContact(admin, application.id));
 
   revalidatePath(`/perfiles/${s.profile_id}`);
   revalidatePath("/candidatos");
