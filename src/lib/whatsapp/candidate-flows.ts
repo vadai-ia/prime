@@ -15,8 +15,6 @@ type Admin = ReturnType<typeof createAdminClient>;
 const HOUR = 36e5;
 /** Recordatorios del psicométrico: a las 12 h y a las 48 h de mandar el enlace. */
 const PSYCH_REMINDERS_H = [12, 48];
-/** Recordatorios de documentos: a las 24 h y a las 48 h de pedirlos. */
-const DOCS_REMINDERS_H = [24, 48];
 /** Sin fecha límite capturada, el candidato tiene 2 días. */
 const DEFAULT_PSYCH_DAYS = 2;
 const CLOSED = ["discarded", "hired"];
@@ -171,7 +169,6 @@ async function nextReminder(admin: Admin, since: Date, hours: number[], keyOf: (
 export async function sweepWhatsAppReminders(admin: Admin, now = new Date()): Promise<Outcome> {
   if (!whaapyEnabled()) return { ok: true, detail: "WhatsApp no está configurado (falta WHAAPY_API_KEY); no se mandó nada" };
   let psych = 0;
-  let docs = 0;
 
   // Psicométrico: solo evaluaciones cuyo enlace salió por WhatsApp desde el sistema.
   const { data: tests, error: testsError } = await admin
@@ -191,15 +188,8 @@ export async function sweepWhatsAppReminders(admin: Admin, now = new Date()): Pr
     if (n && (await enqueueOnce(admin, "wa_psych_reminder", { test_id: t.id, link, n }, psychReminderKey(t.id, link, n)))) psych++;
   }
 
-  // Documentos: postulaciones en Documentos a las que el sistema ya les pidió los papeles.
-  const { data: apps, error: appsError } = await admin.from("applications").select("id").eq("stage", "documents");
-  if (appsError) return { ok: false, error: appsError.message, retry: true };
-  for (const a of apps ?? []) {
-    const requestedAt = await doneAt(admin, docsRequestKey(a.id));
-    if (!requestedAt) continue;
-    const n = await nextReminder(admin, requestedAt, DOCS_REMINDERS_H, (k) => docsReminderKey(a.id, k), now);
-    if (n && (await enqueueOnce(admin, "wa_docs_reminder", { application_id: a.id, n }, docsReminderKey(a.id, n)))) docs++;
-  }
+  // Los recordatorios de documentos se retiraron el 4 dic 2026 junto con la solicitud (plan §12.22):
+  // tampoco salen para las postulaciones a las que ya se les habían pedido.
 
-  return { ok: true, detail: `${psych} recordatorios de psicométrico y ${docs} de documentos encolados` };
+  return { ok: true, detail: `${psych} recordatorios de psicométrico encolados` };
 }

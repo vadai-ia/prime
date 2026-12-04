@@ -869,13 +869,14 @@ Decisión del usuario: no se asigna reclutador a cada persona; quien trabaja una
 
 ### 12.22 WhatsApp automático al candidato (23 de noviembre de 2026)
 
-Decidido con el usuario el 23 nov: primer contacto automático al dar de alta (**retirado el 4 dic 2026: ni el alta ni Sugeridos mandan nada por WhatsApp**), casilla marcada al descartar, aviso de privacidad en `https://catch-your-talent-sa-cv.pandape.computrabajo.com/Privacy` (`PRIVACY_NOTICE_URL`). Pandapé (la integración del ATS) queda fuera del alcance.
+Decidido con el usuario el 23 nov: primer contacto automático al dar de alta (**retirado el 4 dic 2026: ni el alta ni Sugeridos mandan nada por WhatsApp**), casilla marcada al descartar (**retirada el 4 dic 2026 junto con la solicitud de documentos**), aviso de privacidad en `https://catch-your-talent-sa-cv.pandape.computrabajo.com/Privacy` (`PRIVACY_NOTICE_URL`). Pandapé (la integración del ATS) queda fuera del alcance.
 
 - `src/lib/whatsapp/system-send.ts`: `sendSystemTemplate()` manda una plantilla del sistema (service role), la guarda en `wa_messages` con `sent_by = 'system'` en la conversación más reciente del candidato y valida que la plantilla esté aprobada y tenga las variables esperadas. Nombres por variable de entorno (`variables.md`).
 - `src/lib/whatsapp/candidate-flows.ts`, tareas de la cola:
   - `wa_first_contact`: **desde el 4 dic 2026 nadie lo encola**: ni el alta (`registerCandidate`, individual y carga masiva) ni "Agregar a la vacante" desde Sugeridos (`src/actions/suggestions.ts`). El handler y `enqueueFirstContact` se conservan para el agente de prefiltro. El aviso de privacidad ya no le llega solo al candidato.
   - `wa_psych_link`: lo encola `savePsychSent` con la casilla "Mandar el enlace por WhatsApp" (marcada). Una vez por enlace; si se corrige el enlace, sale el nuevo. Sin fecha límite capturada pone 2 días y la guarda.
   - `wa_psych_reminder`: a las 12 h y a las 48 h de mandar el enlace, mientras no tenga resultado ni haya pasado la fecha límite. Reusa `enlace_psicometrico_utility`.
+  - **Retirados el 4 dic 2026** (a pedido del usuario): `wa_docs_request`, `wa_docs_reminder` y `wa_discard`. `setStage` ya no encola nada de WhatsApp, se quitó la casilla "Avisar por WhatsApp" del descarte y el barrido diario ya no manda recordatorios de documentos (tampoco a quienes ya se les habían pedido). Los handlers se conservan sin uso. Lo de abajo describe cómo funcionaban.
   - `wa_docs_request`: al pasar a Documentos (`setStage`, desde la ficha o el tablero) manda la lista de obligatorios que faltan (`document_types.required`; recibido, en revisión o validado ya cuentan).
   - `wa_docs_reminder`: a las 24 h y a las 48 h de pedirlos, mientras siga en Documentos y falte algo. Reusa `solicitud_documentos_utility`.
   - `wa_discard`: al descartar con "Avisar por WhatsApp" marcada. Si se reabre antes de que salga, no sale.

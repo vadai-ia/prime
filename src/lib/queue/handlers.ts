@@ -227,7 +227,7 @@ export const HANDLERS = {
     run: ({ test_id, link, n }, admin) => sendPsychReminder(admin, test_id, link, n),
   }),
 
-  /** Lista de documentos que faltan. Lo encola el cambio a la etapa Documentos. */
+  /** Lista de documentos que faltan. Desde el 4 dic 2026 nadie lo encola (ni su recordatorio): mover a Documentos ya no manda WhatsApp. */
   wa_docs_request: handler({
     label: "WhatsApp: solicitud de documentos",
     payload: z.object({ application_id: z.string().uuid() }),
@@ -242,7 +242,7 @@ export const HANDLERS = {
     run: ({ application_id }, admin) => sendDocsReminder(admin, application_id),
   }),
 
-  /** Agradecimiento al descartar. Lo encola setStage cuando "Avisar por WhatsApp" queda marcada. */
+  /** Agradecimiento al descartar. Desde el 4 dic 2026 nadie lo encola: descartar ya no manda WhatsApp. */
   wa_discard: handler({
     label: "WhatsApp: aviso de descarte",
     payload: z.object({ application_id: z.string().uuid() }),
@@ -250,7 +250,7 @@ export const HANDLERS = {
     run: ({ application_id }, admin) => sendDiscardNotice(admin, application_id),
   }),
 
-  /** Barrido diario (8:00): recordatorios del psicométrico y de documentos que ya tocan. */
+  /** Barrido diario (8:00): recordatorios del psicométrico que ya tocan (los de documentos se retiraron el 4 dic 2026). */
   wa_reminders: handler({
     label: "WhatsApp: recordatorios del día",
     payload: z.object({}).passthrough(),
