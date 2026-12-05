@@ -1010,3 +1010,7 @@ Pedido por el usuario para postular a una persona ya registrada a otra vacante (
 - `Candidatos → Nuevo` abre con "Buscar candidato" (`src/app/(prime)/candidatos/nuevo/candidate-search.tsx`): por nombre, teléfono o correo. Cada resultado desglosa sus postulaciones (vacante, cliente, etapa, motivo de descarte, fecha) y enlaza su CV. "Usar" llena el formulario; al guardar, `registerCandidate` reutiliza a la persona por teléfono y le crea la postulación nueva. La original no cambia.
 - `searchCandidates` (`src/actions/candidates.ts`) lee `candidates` con la sesión del usuario: RLS decide (§2.3). El admin encuentra a todos; el reclutador solo a las personas de las que es responsable. El desglose sale de `candidate_history_by_phone` (misma divulgación acotada de 0016) y el CV se abre por `/candidatos/[id]/cv` con una postulación suya.
 - Una persona ya registrada con CV se califica (`cv_score`) contra la vacante nueva aunque no se suba otro archivo; antes solo se calificaba si se subía un PDF en el alta.
+
+### Abrir los archivos de WhatsApp desde la ficha (4 de diciembre de 2026)
+
+Cierra el pendiente de §12 ("abrir los archivos desde la ficha"). En la pestaña WhatsApp, cada foto, PDF, audio o video que mandó el candidato y ya está en `wa-media` es un enlace: `/candidatos/[applicationId]/whatsapp/[messageId]` lee el mensaje con la sesión del usuario (RLS decide), registra `log_audit('view_document', 'wa_message')` y redirige a una URL firmada de 60 s. Si el archivo no se pudo bajar de Whaapy (su URL dura 24 h), el globo dice "archivo no disponible".

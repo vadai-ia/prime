@@ -1,4 +1,4 @@
-import { FileText, Image as ImageIcon, Mic, Video } from "lucide-react";
+import { Download, FileText, Image as ImageIcon, Mic, Video } from "lucide-react";
 import type { ApplicationDetail, WaMessage } from "@/lib/queries/types";
 import { asJson } from "@/lib/domain/json";
 import { WA_FLOW_LABELS, WA_STATUS_LABELS } from "@/lib/labels";
@@ -17,6 +17,8 @@ const STATUS_TEXT: Record<WaMessage["status"], string> = {
   read: "leído",
   failed: "falló",
 };
+
+const MEDIA_LABELS: Partial<Record<WaMessage["type"], string>> = { image: "Imagen", document: "Documento", audio: "Audio", video: "Video" };
 
 type InteractivePayload = { buttons?: { id: string; title: string }[] };
 
@@ -51,7 +53,7 @@ export function WhatsApp({ detail }: { detail: ApplicationDetail }) {
         <div className="rounded-card border border-line bg-canvas p-4">
           <div className="space-y-3">
             {conv.messages.map((m) => (
-              <Bubble key={m.id} message={m} />
+              <Bubble key={m.id} message={m} applicationId={detail.application.id} />
             ))}
             {conv.messages.length === 0 && <p className="py-6 text-center text-sm text-ink-muted">Sin mensajes.</p>}
           </div>
@@ -89,23 +91,38 @@ export function WhatsApp({ detail }: { detail: ApplicationDetail }) {
   );
 }
 
-function Bubble({ message: m }: { message: WaMessage }) {
+function Bubble({ message: m, applicationId }: { message: WaMessage; applicationId: string }) {
   const outbound = m.direction === "outbound";
   const payload = asJson<InteractivePayload>(m.interactive_payload, {});
   const fileName = m.media_path?.split("/").pop();
+  const mediaClass = "mb-1 flex items-center gap-2 rounded-lg border border-dashed border-line bg-canvas px-3 py-2 text-xs text-ink-muted";
+  const mediaIcon = (
+    <>
+      {m.type === "image" && <ImageIcon className="h-4 w-4 shrink-0" />}
+      {m.type === "document" && <FileText className="h-4 w-4 shrink-0" />}
+      {m.type === "audio" && <Mic className="h-4 w-4 shrink-0" />}
+      {m.type === "video" && <Video className="h-4 w-4 shrink-0" />}
+    </>
+  );
 
   return (
     <div className={`flex ${outbound ? "justify-end" : "justify-start"}`}>
       <div className={`max-w-[80%] rounded-2xl px-3.5 py-2.5 text-sm shadow-sm ${outbound ? "rounded-br-md bg-mint text-ink" : "rounded-bl-md border border-line bg-surface text-ink"}`}>
         {m.type === "template" && <span className="mb-1 inline-block rounded bg-forest/10 px-1.5 text-[10px] font-semibold uppercase tracking-wide text-forest">Template</span>}
         {(m.type === "image" || m.type === "document" || m.type === "audio" || m.type === "video") && (
-          <div className="mb-1 flex items-center gap-2 rounded-lg border border-dashed border-line bg-canvas px-3 py-2 text-xs text-ink-muted">
-            {m.type === "image" && <ImageIcon className="h-4 w-4" />}
-            {m.type === "document" && <FileText className="h-4 w-4" />}
-            {m.type === "audio" && <Mic className="h-4 w-4" />}
-            {m.type === "video" && <Video className="h-4 w-4" />}
-            <span className="truncate">{fileName ?? m.type}</span>
-          </div>
+          // Con el archivo ya guardado en wa-media se abre en otra pestaña (ahí se ve o se descarga).
+          m.media_path ? (
+            <a href={`/candidatos/${applicationId}/whatsapp/${m.id}`} target="_blank" rel="noreferrer" title="Abrir o descargar" className={`${mediaClass} transition hover:border-leaf hover:text-forest`}>
+              {mediaIcon}
+              <span className="truncate">{fileName}</span>
+              <Download className="ml-auto h-4 w-4 shrink-0" />
+            </a>
+          ) : (
+            <div className={mediaClass}>
+              {mediaIcon}
+              <span className="truncate">{MEDIA_LABELS[m.type] ?? m.type}{!outbound && " · archivo no disponible"}</span>
+            </div>
+          )
         )}
         {m.body && <p className="whitespace-pre-wrap">{m.body}</p>}
         {m.type === "interactive" && payload.buttons && payload.buttons.length > 0 && (
