@@ -4,7 +4,7 @@
 
 type Search = Record<string, string | string[] | undefined>;
 
-const KEYS = ["desde", "hasta", "q", "contactos", "tab"] as const;
+const KEYS = ["desde", "hasta", "q", "contactos", "responsable", "tab"] as const;
 
 /** Query de la lista (sin "?") con sus filtros y la pestaña indicada. */
 export function listQuery(sp: Search, tab: string): string {

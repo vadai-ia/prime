@@ -188,7 +188,7 @@ export default async function ContactConversationPage(props: { params: Promise<{
 
         <aside className="space-y-4">
           {applications.length > 0 && (
-            <div className="rounded-card border border-line bg-surface p-4 text-sm">
+            <div id="en-prime" className="scroll-mt-6 rounded-card border border-line bg-surface p-4 text-sm target:ring-2 target:ring-leaf/40">
               <p className="mb-2 text-xs font-medium uppercase tracking-wide text-ink-muted">En Prime</p>
               <ul className="space-y-4">
                 {applications.map((a) => (
@@ -208,7 +208,7 @@ export default async function ContactConversationPage(props: { params: Promise<{
               </ul>
             </div>
           )}
-          <div className="rounded-card border border-line bg-surface p-4 text-sm">
+          <div id="asignar" className="scroll-mt-6 rounded-card border border-line bg-surface p-4 text-sm target:ring-2 target:ring-leaf/40">
             <p className="mb-1 text-xs font-medium uppercase tracking-wide text-ink-muted">{applications.length ? "Postular a otra vacante" : "Dar de alta y asignar"}</p>
             <p className="mb-3 text-xs text-ink-muted">
               {candidate ? "Ya es candidato; se le agrega esta postulación." : "Todavía no es candidato."} Solo aparecen los reclutadores que trabajan la vacante, con cuántos postulantes llevan en proceso en ella.
