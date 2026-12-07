@@ -42,6 +42,12 @@ Todo se puede hacer en una sola sesión. Pasos detallados en `microsoft365-pasos
   2. Como admin, en Candidatos → filtro "Sin responsable", abrir cada ficha y elegir al responsable. **Hasta entonces los reclutadores no ven esas postulaciones.**
   3. Probar con un reclutador: solo ve a los suyos; al darlo de alta él, queda él de responsable.
   4. Avisarle a Prime del cambio, y revisar quién debe ser admin (hoy son 7 de 12 usuarios y el admin ve todo).
+- [ ] **Captación redes sociales (7 dic, plan §12.32), sin aplicar en producción.** En este orden:
+  1. ✅ `supabase/manual/25_captacion_redes_sociales.sql` corrido el 7 dic (5 filas en ok). Falta desplegar el código.
+  2. ✅ El webhook de Whaapy ya manda `message.received` (el disparador real; `contact.created` está suscrito pero Whaapy no lo entrega).
+  3. Que el texto prellenado de cada anuncio diga la vacante, y en Captación → "Frases → vacante" asociar ese texto (o un pedazo, ej. "vacante Retención") a su vacante.
+  4. Revisar que las vacantes tengan reclutadores asignados; si no, el contacto entra sin responsable.
+  5. Probar con un teléfono propio: escribir con la frase, que la automatización ponga `fb` y ver el resultado en Captación → Registro.
 - [ ] **Probar en producción lo del 27 nov:**
   - sugeridos ("Correlacionar candidatos de otra vacante")
   - WhatsApp `confirmacion_entrevista_utility` y correo al agendar, con un teléfono propio

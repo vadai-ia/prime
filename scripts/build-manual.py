@@ -990,6 +990,56 @@ order by orden;
 """
 
 
+HEAD_25 = """-- Prime HR · migración 0038 para pegar en el SQL Editor (después de 24_*.sql).
+-- Captación por redes sociales: frases asociadas a una vacante (social_phrases), registro de cada
+-- contacto de Whaapy con tag "fb" (social_leads) y el reparto parejo de responsable
+-- (pick_social_recruiter). Todo solo para admin.
+--
+-- Correr ANTES de desplegar el código nuevo: Captación ya lee social_phrases y social_leads.
+-- SE PUEDE CORRER MÁS DE UNA VEZ y no toca datos. Al final sale un checklist: debe decir "ok".
+--
+-- Generado por scripts/build-manual.py a partir de supabase/migrations/0038.
+
+begin;
+
+"""
+
+TAIL_25 = """
+create schema if not exists supabase_migrations;
+create table if not exists supabase_migrations.schema_migrations (version text not null primary key, statements text[], name text);
+insert into supabase_migrations.schema_migrations (version, name) values
+  ('0038', 'social_leads')
+on conflict (version) do nothing;
+
+commit;
+
+-- ---------------------------------------------------------------------------
+-- Checklist: todas las filas deben decir "ok". Si alguna dice FALTA, mándame la tabla.
+-- ---------------------------------------------------------------------------
+with
+  checks (orden, objeto, ok) as (
+    values
+      (1, 'tabla social_phrases con RLS',
+          exists (select 1 from pg_class c join pg_namespace n on n.oid = c.relnamespace
+                  where n.nspname = 'public' and c.relname = 'social_phrases' and c.relrowsecurity)),
+      (2, 'frases solo para admin',
+          exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'social_phrases' and policyname = 'social_phrases_all_admin')
+          and (select count(*) from pg_policies where schemaname = 'public' and tablename = 'social_phrases') = 1),
+      (3, 'tabla social_leads con RLS',
+          exists (select 1 from pg_class c join pg_namespace n on n.oid = c.relnamespace
+                  where n.nspname = 'public' and c.relname = 'social_leads' and c.relrowsecurity)),
+      (4, 'captación: solo lectura para admin',
+          exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'social_leads' and policyname = 'social_leads_select_admin')
+          and (select count(*) from pg_policies where schemaname = 'public' and tablename = 'social_leads') = 1),
+      (5, 'reparto parejo (pick_social_recruiter) solo para el servidor',
+          exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname = 'pick_social_recruiter')
+          and not has_function_privilege('authenticated', 'public.pick_social_recruiter(uuid)', 'execute'))
+  )
+select orden, objeto, case when ok then 'ok' else 'FALTA' end as estado
+from checks
+order by orden;
+"""
+
 TARGETS = [
     {
         "out": "04_asignacion_reclutadores_y_alcance.sql",
@@ -1139,6 +1189,13 @@ TARGETS = [
         "head": HEAD_24,
         "tail": TAIL_24,
         "expected": {"trigger": 1, "drop_policy": 2, "policy": 2},
+    },
+    {
+        "out": "25_captacion_redes_sociales.sql",
+        "migrations": ["0038_social_leads.sql"],
+        "head": HEAD_25,
+        "tail": TAIL_25,
+        "expected": {"table": 2, "index": 2, "trigger": 2, "policy": 2},
     },
 ]
 

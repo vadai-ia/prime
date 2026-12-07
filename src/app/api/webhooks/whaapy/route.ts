@@ -59,8 +59,8 @@ export async function POST(request: NextRequest) {
       .from("webhook_events")
       .update({ processed_at: new Date().toISOString(), error: null, attempts: event.attempts + 1 })
       .eq("id", event.id);
-    const taskId = result.mediaTaskId;
-    if (taskId) after(() => runTaskNow(taskId).then(() => undefined, (e) => console.error("[whaapy] media", taskId, e)));
+    const taskId = result.taskId;
+    if (taskId) after(() => runTaskNow(taskId).then(() => undefined, (e) => console.error("[whaapy] tarea", taskId, e)));
     return NextResponse.json({ received: true, detail: result.detail });
   } catch (e) {
     const message = e instanceof z.ZodError ? `Payload no esperado: ${e.issues[0]?.path.join(".")} ${e.issues[0]?.message}` : e instanceof Error ? e.message : String(e);

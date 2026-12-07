@@ -24,7 +24,7 @@ export default async function PrimeLayout({ children }: LayoutProps<"/">) {
   const session = await requireStaff();
   const [user, notifications, cookieStore] = await Promise.all([getCurrentUser(), listMyNotifications(), cookies()]);
   await touchLastSeen(user);
-  const items = session.role === "admin" ? [...NAV, { href: "/configuracion", label: "Configuración" }] : NAV;
+  const items = session.role === "admin" ? [...NAV, { href: "/captacion", label: "Captación redes sociales" }, { href: "/configuracion", label: "Configuración" }] : NAV;
   const bell = <NotificationBell items={notifications.items} unread={notifications.unread} />;
 
   return (

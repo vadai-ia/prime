@@ -2124,6 +2124,115 @@ export type Database = {
         }
         Relationships: []
       }
+      social_leads: {
+        Row: {
+          application_id: string | null
+          contact_name: string | null
+          created_at: string
+          detail: string | null
+          first_message: string | null
+          phone_e164: string | null
+          phrase_id: string | null
+          profile_id: string | null
+          status: string
+          updated_at: string
+          whaapy_contact_id: string
+        }
+        Insert: {
+          application_id?: string | null
+          contact_name?: string | null
+          created_at?: string
+          detail?: string | null
+          first_message?: string | null
+          phone_e164?: string | null
+          phrase_id?: string | null
+          profile_id?: string | null
+          status: string
+          updated_at?: string
+          whaapy_contact_id: string
+        }
+        Update: {
+          application_id?: string | null
+          contact_name?: string | null
+          created_at?: string
+          detail?: string | null
+          first_message?: string | null
+          phone_e164?: string | null
+          phrase_id?: string | null
+          profile_id?: string | null
+          status?: string
+          updated_at?: string
+          whaapy_contact_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "social_leads_application_id_fkey"
+            columns: ["application_id"]
+            isOneToOne: false
+            referencedRelation: "applications"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "social_leads_phrase_id_fkey"
+            columns: ["phrase_id"]
+            isOneToOne: false
+            referencedRelation: "social_phrases"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "social_leads_profile_id_fkey"
+            columns: ["profile_id"]
+            isOneToOne: false
+            referencedRelation: "job_profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      social_phrases: {
+        Row: {
+          created_at: string
+          created_by: string | null
+          id: string
+          phrase: string
+          phrase_normalized: string
+          profile_id: string
+          updated_at: string
+        }
+        Insert: {
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          phrase: string
+          phrase_normalized: string
+          profile_id: string
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          phrase?: string
+          phrase_normalized?: string
+          profile_id?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "social_phrases_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "users"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "social_phrases_profile_id_fkey"
+            columns: ["profile_id"]
+            isOneToOne: false
+            referencedRelation: "job_profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       user_integrations: {
         Row: {
           access_token_enc: string
@@ -3108,6 +3217,7 @@ export type Database = {
         }
         Returns: number
       }
+      pick_social_recruiter: { Args: { p_profile_id: string }; Returns: string }
       set_profile_recruiters: {
         Args: { p_profile_id: string; p_recruiter_ids: string[] }
         Returns: number

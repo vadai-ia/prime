@@ -415,5 +415,23 @@ if (OLD && existsSync(OLD)) {
   check("U · el reclutador ve solo la suya", mine.rows.length === 1 && mine.rows[0].id === "d0000000-0000-4000-8000-000000000006", `${mine.rows.length}`);
 }
 
+// --- V. 25 (captación por redes sociales): sobre la base con todo lo anterior, dos veces, sin tocar datos
+{
+  const db = await boot({ upTo: "0037" });
+  const MANUAL_25 = readFileSync(new URL("../../supabase/manual/25_captacion_redes_sociales.sql", import.meta.url), "utf8");
+  await db.exec(`
+    insert into public.clients (id, name) values ('a0000000-0000-4000-8000-000000000001', 'Telasist');
+    insert into public.job_profiles (id, client_id, title, status) values ('${PX}', 'a0000000-0000-4000-8000-000000000001', 'Ventas', 'active');
+  `);
+  const first = await runManual(db, MANUAL_25);
+  check("V · 25: checklist completo", allOk(first, 5), missing(first));
+  await db.exec(`insert into public.social_phrases (phrase, phrase_normalized, profile_id) values ('vacante Ventas', 'vacante ventas', '${PX}')`);
+  const again = await errorOf(() => runManual(db, MANUAL_25));
+  check("V · 25 por segunda vez no falla", !again, again ?? "");
+  check("V · 25 por segunda vez sigue completo", allOk(await runManual(db, MANUAL_25), 5));
+  const kept = await db.query(`select count(*)::int as n from public.social_phrases`);
+  check("V · no borra frases", kept.rows[0].n === 1, JSON.stringify(kept.rows));
+}
+
 console.log(failed() === 0 ? "\nTodas las verificaciones pasaron." : `\n${failed()} verificaciones fallaron.`);
 process.exit(failed() === 0 ? 0 : 1);

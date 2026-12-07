@@ -9,14 +9,16 @@ import { listMessages, setConversationAi, whaapyEnabled } from "@/lib/integratio
 // Lo que hace cada evento del webhook de Whaapy con wa_conversations y wa_messages
 // (plan §4.1, docs.whaapy.com/api-reference/webhooks/payloads). Corre con service role desde
 // /api/webhooks/whaapy: aquí no hay sesión. Un número que no es de ningún candidato no abre
-// conversación (wa_conversations.candidate_id es obligatorio) ni da de alta a nadie.
+// conversación (wa_conversations.candidate_id es obligatorio). Solo la captación de redes sociales
+// (0038, src/lib/social/leads.ts) puede darlo de alta, si trae el tag "fb" y una frase asociada.
 
 type Admin = ReturnType<typeof createAdminClient>;
 type Conversation = Tables<"wa_conversations">;
 type MessageType = Enums<"wa_message_type">;
 export type MessageStatus = Enums<"wa_message_status">;
 
-export type IngestResult = { detail: string; mediaTaskId?: string };
+/** taskId: tarea que el webhook corre en seguida (descarga de media, captación de redes). */
+export type IngestResult = { detail: string; taskId?: string };
 
 const UNIQUE_VIOLATION = "23505";
 
@@ -195,7 +197,11 @@ async function onReceived(admin: Admin, raw: unknown, receivedAt: string): Promi
   if (!phone) return { detail: `Número no válido: ${d.message.from}` };
 
   const conv = (await findConversation(admin, d.conversation_id, phone)) ?? (await openConversation(admin, d.conversation_id, phone));
-  if (!conv) return { detail: `El número ${phone} no es de ningún candidato; no se guardó` };
+  if (!conv) {
+    // Número que todavía no es candidato: puede ser alguien de un anuncio de Facebook (0038).
+    const social = d.contact_id ? await enqueueSocialLead(admin, d.contact_id) : null;
+    return { detail: `El número ${phone} no es de ningún candidato; no se guardó${social ? "; se revisa si es de redes sociales" : ""}`, taskId: social ?? undefined };
+  }
 
   const type = mapMessageType(d.message.type);
   const at = isoFrom(d.message.timestamp ?? undefined, receivedAt);
@@ -235,7 +241,7 @@ async function onReceived(admin: Admin, raw: unknown, receivedAt: string): Promi
   if (d.media_url && MEDIA_TYPES.includes(type)) {
     mediaTaskId = await enqueue("wa_media_fetch", { message_id: message.id, url: d.media_url }, { dedupeKey: `wa_media:${message.id}` });
   }
-  return { detail: `Mensaje de ${phone} guardado`, mediaTaskId };
+  return { detail: `Mensaje de ${phone} guardado`, taskId: mediaTaskId };
 }
 
 /**
@@ -372,6 +378,32 @@ async function onConversation(admin: Admin, raw: unknown, event: string): Promis
 }
 
 /** Procesa un evento ya verificado. Los que no usamos (contactos, etapas, envíos masivos) se ignoran. */
+const contactSchema = z.object({ contact_id: z.string().min(1) });
+
+/**
+ * Contacto nuevo en Whaapy: se encola la captación de redes sociales (0038). Ahí se revisa el tag "fb"
+ * (si no lo trae, termina) y la frase de su primer mensaje. Con espera de unos segundos para el tag,
+ * que lo pone una automatización de Whaapy después de crear el contacto.
+ */
+async function onContactCreated(admin: Admin, raw: unknown): Promise<IngestResult> {
+  const d = contactSchema.parse(raw);
+  const taskId = await enqueueSocialLead(admin, d.contact_id);
+  return { detail: `Contacto ${d.contact_id}: ${taskId ? "se revisa si es de redes sociales" : "ya se había revisado"}`, taskId: taskId ?? undefined };
+}
+
+/**
+ * Encola la captación de un contacto que todavía no es candidato. Whaapy documenta contact.created,
+ * pero con los contactos que se crean al escribir no lo manda (revisado el 7 dic en sus logs): el
+ * disparador real es su primer message.received. Cada mensaje vuelve a revisar mientras el contacto no
+ * esté resuelto (así entra si el tag o la frase llegan después); uno ya resuelto no se encola. La
+ * primera vez espera unos segundos al tag, que lo pone una automatización de Whaapy.
+ */
+async function enqueueSocialLead(admin: Admin, contactId: string): Promise<string | null> {
+  const { data: lead } = await admin.from("social_leads").select("status").eq("whaapy_contact_id", contactId).maybeSingle();
+  if (lead && !["no_tag", "no_match", "error"].includes(lead.status)) return null;
+  return enqueue("social_lead", { contact_id: contactId, tag_retries: lead ? 0 : 3 }, { dedupeKey: `social_lead:${contactId}` });
+}
+
 export async function processWhaapyEvent(admin: Admin, event: string, data: unknown, receivedAt: string): Promise<IngestResult> {
   switch (event) {
     case "message.received":
@@ -390,6 +422,8 @@ export async function processWhaapyEvent(admin: Admin, event: string, data: unkn
     case "conversation.unassigned":
     case "conversation.closed":
       return onConversation(admin, data, event);
+    case "contact.created":
+      return onContactCreated(admin, data);
     default:
       return { detail: `Evento ${event} sin uso en Prime; se ignora` };
   }

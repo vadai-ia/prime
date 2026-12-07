@@ -3,7 +3,7 @@
 import { useState, type ReactNode } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { BriefcaseBusiness, Building2, CalendarDays, ChartColumn, LayoutDashboard, LogOut, PanelLeftClose, PanelLeftOpen, Settings, Users, type LucideIcon } from "lucide-react";
+import { BriefcaseBusiness, Building2, CalendarDays, ChartColumn, LayoutDashboard, LogOut, Megaphone, PanelLeftClose, PanelLeftOpen, Settings, Users, type LucideIcon } from "lucide-react";
 import { signOut } from "@/actions/auth";
 import { NavLink } from "./nav-link";
 import { ThemeToggle } from "./theme-toggle";
@@ -16,6 +16,7 @@ const ICONS: Record<string, LucideIcon> = {
   "/candidatos": Users,
   "/entrevistas": CalendarDays,
   "/reportes": ChartColumn,
+  "/captacion": Megaphone,
   "/configuracion": Settings,
 };
 

@@ -4,7 +4,7 @@ import type { createAdminClient } from "@/lib/supabase/admin";
 import { aiEnabled } from "@/lib/ai/client";
 import { scoreApplicationCv } from "@/lib/ai/tasks/score-cv";
 import { scoreSuggestion, searchSuggestions } from "@/lib/ai/tasks/suggestions";
-import { downloadMedia, WhaapyError } from "@/lib/integrations/whaapy";
+import { downloadMedia, WhaapyError, whaapyEnabled } from "@/lib/integrations/whaapy";
 import { sendInterviewReminder, sweepTomorrowInterviews } from "@/lib/whatsapp/interview-reminder";
 import {
   sendDiscardNotice,
@@ -19,6 +19,7 @@ import { runDailyClient, runDailyInternal, runWeeklyClient } from "@/lib/email/r
 import { fetchInterviewTranscript, sweepTeamsTranscripts } from "@/lib/teams/transcripts";
 import { sendInterviewConfirmation } from "@/lib/interviews/confirmation";
 import { enqueueOnce } from "@/lib/whatsapp/system-send";
+import { processSocialContact } from "@/lib/social/leads";
 
 const MEDIA_EXT: Record<string, string> = {
   "image/jpeg": "jpg",
@@ -279,6 +280,23 @@ export const HANDLERS = {
     payload: z.object({}).passthrough(),
     maxAttempts: 3,
     run: (_payload, admin) => runWeeklyClient(admin),
+  }),
+
+  /**
+   * Captación por redes sociales (0038): contacto nuevo de Whaapy. Si trae el tag "fb" y sus primeros
+   * mensajes coinciden con una frase, lo postula a esa vacante con responsable parejo. La encola el
+   * webhook (contact.created) y corre en seguida.
+   */
+  social_lead: handler({
+    label: "Captación redes sociales",
+    payload: z.object({ contact_id: z.string().min(1), tag_retries: z.number().int().min(0).max(4).optional() }),
+    maxAttempts: 3,
+    async run({ contact_id, tag_retries }, admin) {
+      if (!whaapyEnabled()) return { ok: false, error: "Falta WHAAPY_API_KEY en el servidor", retry: false };
+      const r = await processSocialContact(admin, contact_id, { tagRetries: tag_retries });
+      if (r.status === "error") return { ok: false, error: r.detail, retry: false };
+      return { ok: true, detail: `${r.status}: ${r.detail}` };
+    },
   }),
 
   /** Avisos de permanencia: cortes de 30, 90 y 180 días que vencieron (una vez al día). */

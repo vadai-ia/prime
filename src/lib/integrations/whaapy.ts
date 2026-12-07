@@ -125,7 +125,8 @@ export type WhaapyMessage = {
   sentByAi: boolean;
   mediaUrl?: string | null;
   mediaMimeType?: string | null;
-  timestamp: string;
+  /** Whaapy lo documenta, pero la API (dic 2026) solo manda createdAt. */
+  timestamp?: string;
   createdAt: string;
 };
 
@@ -144,11 +145,89 @@ export async function getConversationByPhone(phone: string): Promise<WhaapyConve
 export async function listMessages(conversationId: string, opts: { limit?: number; before?: string } = {}): Promise<{ messages: WhaapyMessage[]; hasMore: boolean; oldestId: string | null }> {
   const q = new URLSearchParams({ limit: String(Math.min(opts.limit ?? 100, 100)) });
   if (opts.before) q.set("before", opts.before);
-  const r = await call<{ data: WhaapyMessage[]; meta?: { hasMore?: boolean; oldestMessageId?: string } }>(`/conversations/v1/${encodeURIComponent(conversationId)}/messages?${q}`);
-  return { messages: r.data ?? [], hasMore: !!r.meta?.hasMore, oldestId: r.meta?.oldestMessageId ?? null };
+  const r = await call<{ data: WhaapyMessage[]; meta?: { hasMore?: boolean; oldestMessageId?: string; cursor?: string | null } }>(
+    `/conversations/v1/${encodeURIComponent(conversationId)}/messages?${q}`,
+  );
+  const messages = r.data ?? [];
+  // La documentación dice oldestMessageId; la API (dic 2026) responde cursor. Si no viene ninguno, el id
+  // del mensaje más viejo de la página, que es lo que pide `before`.
+  const oldest = messages.reduce<WhaapyMessage | null>((o, m) => (!o || (m.timestamp || m.createdAt) < (o.timestamp || o.createdAt) ? m : o), null);
+  return { messages, hasMore: !!r.meta?.hasMore, oldestId: r.meta?.oldestMessageId ?? r.meta?.cursor ?? oldest?.id ?? null };
 }
 
-export type WhaapyTemplate = { id: string; name: string; language: string; status: string; category: string; content: string | null };
+export type WhaapyContact = {
+  id: string;
+  phone_number: string;
+  name: string | null;
+  email: string | null;
+  tags: string[];
+  source: string | null;
+  city: string | null;
+  last_contact_at: string | null;
+  created_at: string;
+};
+
+/** Un contacto con sus conversaciones. null si Whaapy no lo tiene (borrado o de otro negocio). */
+export async function getContact(contactId: string): Promise<{ contact: WhaapyContact; conversationIds: string[] } | null> {
+  try {
+    const r = await call<{ contact: WhaapyContact; conversations?: { id: string }[] }>(`/contacts/v1/${encodeURIComponent(contactId)}`);
+    return { contact: { ...r.contact, tags: r.contact.tags ?? [] }, conversationIds: (r.conversations ?? []).map((c) => c.id) };
+  } catch (e) {
+    if (e instanceof WhaapyError && e.status === 404) return null;
+    throw e;
+  }
+}
+
+/** Si el contacto trae el tag (sin distinguir mayúsculas ni espacios). */
+export function hasTag(contact: Pick<WhaapyContact, "tags">, tag: string): boolean {
+  const want = tag.trim().toLowerCase();
+  return (contact.tags ?? []).some((t) => t.trim().toLowerCase() === want);
+}
+
+type ContactsPage ={ contacts?: WhaapyContact[]; pagination?: { total?: number; has_more?: boolean; next_cursor?: string | null } };
+
+export type ContactSearch = {
+  /** Solo los que traen este tag. */
+  tag?: string;
+  /** Texto libre: si trae 3 o más dígitos busca en el teléfono; si no, en el nombre. */
+  search?: string;
+  /** Creados (primera vez que escribieron) desde / antes de, en ISO 8601. */
+  createdFrom?: string;
+  createdTo?: string;
+  maxPages?: number;
+};
+
+/**
+ * Contactos de Whaapy con la búsqueda avanzada (POST /contacts/v1/search), del más nuevo al más viejo,
+ * 100 por página. Se detiene en maxPages para no colgar la página; `truncated` avisa que faltaron.
+ * La fecha es la de creación del contacto: cuándo empezó a escribir, no su última actividad.
+ */
+export async function searchContacts(opts: ContactSearch = {}): Promise<{ contacts: WhaapyContact[]; total: number; truncated: boolean }> {
+  const filters: Record<string, unknown> = {};
+  if (opts.tag) filters.tags = { any: [opts.tag] };
+  if (opts.createdFrom || opts.createdTo) filters.created_at = { ...(opts.createdFrom ? { after: opts.createdFrom } : {}), ...(opts.createdTo ? { before: opts.createdTo } : {}) };
+  const text = opts.search?.trim();
+  if (text) {
+    const digits = text.replace(/\D/g, "");
+    if (digits.length >= 3) filters.phone_number = { contains: digits };
+    else filters.name = { contains: text };
+  }
+  const maxPages = opts.maxPages ?? 20;
+  const contacts: WhaapyContact[] = [];
+  let cursor: string | null = null;
+  let total = 0;
+  for (let page = 0; page < maxPages; page++) {
+    const body = { filters, sort: { field: "created_at", order: "desc" }, limit: 100, ...(cursor ? { cursor } : {}) };
+    const r: ContactsPage = await call<ContactsPage>("/contacts/v1/search", { method: "POST", body });
+    contacts.push(...(r.contacts ?? []).map((c) => ({ ...c, tags: c.tags ?? [] })));
+    total = r.pagination?.total ?? contacts.length;
+    cursor = r.pagination?.has_more ? (r.pagination.next_cursor ?? null) : null;
+    if (!cursor) return { contacts, total, truncated: false };
+  }
+  return { contacts, total, truncated: true };
+}
+
+export type WhaapyTemplate ={ id: string; name: string; language: string; status: string; category: string; content: string | null };
 
 export async function listTemplates(): Promise<WhaapyTemplate[]> {
   const r = await call<{ data: WhaapyTemplate[] }>("/templates/v1");
