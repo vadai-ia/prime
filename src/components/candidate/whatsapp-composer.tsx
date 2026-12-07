@@ -10,7 +10,20 @@ type Mode = "text" | "template";
 type Notice = { tone: "error" | "ok"; text: string } | null;
 
 /** Mensaje libre (ventana de 24 h abierta) o plantilla aprobada, y traer el historial de Whaapy. */
-export function WhatsAppComposer({ applicationId, firstName, jobTitle, windowOpen }: { applicationId: string; firstName: string; jobTitle: string; windowOpen: boolean }) {
+export function WhatsAppComposer({
+  applicationId,
+  firstName,
+  jobTitle,
+  senderName = "",
+  windowOpen,
+}: {
+  applicationId: string;
+  firstName: string;
+  jobTitle: string;
+  /** Quien envía (para "Soy {{1}} de …"). */
+  senderName?: string;
+  windowOpen: boolean;
+}) {
   const [mode, setMode] = useState<Mode>(windowOpen ? "text" : "template");
   const [text, setText] = useState("");
   const [templates, setTemplates] = useState<WhatsAppTemplateOption[] | null>(null);
@@ -35,8 +48,7 @@ export function WhatsAppComposer({ applicationId, firstName, jobTitle, windowOpe
   function pick(key: string) {
     setSelected(key);
     const t = templates?.find((x) => `${x.name}|${x.language}` === key);
-    // Las plantillas de Prime empiezan con {{1}} nombre y {{2}} vacante.
-    setParams(Array.from({ length: t?.variables ?? 0 }, (_, i) => (i === 0 ? firstName : i === 1 ? jobTitle : "")));
+    setParams(Array.from({ length: t?.variables ?? 0 }, (_, i) => guessVariable(t?.content ?? "", i + 1, { firstName, jobTitle, senderName })));
   }
 
   function switchTo(next: Mode) {
@@ -119,6 +131,7 @@ export function WhatsAppComposer({ applicationId, firstName, jobTitle, windowOpe
             params.map((value, i) => (
               <label key={i} className={labelClass}>
                 Variable {`{{${i + 1}}}`}
+                <span className="ml-2 font-normal text-ink-muted">{variableContext(template.content, i + 1)}</span>
                 <input className={inputClass} value={value} onChange={(e) => setParams((p) => p.map((v, j) => (j === i ? e.target.value : v)))} />
               </label>
             ))}
@@ -135,4 +148,31 @@ export function WhatsAppComposer({ applicationId, firstName, jobTitle, windowOpe
       {notice && <p className={`mt-3 ${notice.tone === "error" ? alertErrorClass : alertSuccessClass}`}>{notice.text}</p>}
     </div>
   );
+}
+
+/** Dónde está {{n}} en la plantilla. */
+function findVariable(content: string, n: number): RegExpExecArray | null {
+  return new RegExp(String.raw`\{\{\s*` + n + String.raw`\s*\}\}`).exec(content);
+}
+
+/** El texto alrededor de {{n}} en la plantilla, para saber qué va ahí: "Soy {{1}} de PRIMEHRINNOVATION." */
+function variableContext(content: string, n: number): string {
+  const m = findVariable(content, n);
+  if (!m) return "";
+  const before = content.slice(Math.max(0, m.index - 30), m.index).split("\n").pop() ?? "";
+  const after = content.slice(m.index + m[0].length, m.index + m[0].length + 30).split("\n")[0] ?? "";
+  const text = `${before.length >= 30 ? "…" : ""}${before}{{${n}}}${after}${after.length >= 30 ? "…" : ""}`;
+  // Otras variables en el mismo pedazo se ven como "…" para no confundir.
+  return text.replace(/\{\{\s*(\d+)\s*\}\}/g, (all, k: string) => (Number(k) === n ? all : "…"));
+}
+
+/**
+ * Valor inicial de {{n}} según lo que dice antes: "Soy {{n}}" / "me llamo {{n}}" es quien envía. Si no,
+ * como las plantillas de Prime: {{1}} el nombre del candidato y {{2}} la vacante. Siempre se puede editar.
+ */
+function guessVariable(content: string, n: number, v: { firstName: string; jobTitle: string; senderName: string }): string {
+  const m = findVariable(content, n);
+  const before = m ? content.slice(Math.max(0, m.index - 20), m.index).toLowerCase() : "";
+  if (/(soy|me llamo|mi nombre es)\s*$/.test(before)) return v.senderName;
+  return n === 1 ? v.firstName : n === 2 ? v.jobTitle : "";
 }

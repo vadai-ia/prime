@@ -7,6 +7,7 @@ import { Pill } from "@/components/ui/pill";
 import { EmptyState } from "@/components/ui/empty-state";
 import { whaapyEnabled } from "@/lib/integrations/whaapy";
 import { MOCK } from "@/lib/mock";
+import { getCurrentUser } from "@/lib/dal";
 import { WhatsAppComposer } from "./whatsapp-composer";
 import { WhatsAppAiToggle } from "./whatsapp-ai-toggle";
 
@@ -22,7 +23,7 @@ const MEDIA_LABELS: Partial<Record<WaMessage["type"], string>> = { image: "Image
 
 type InteractivePayload = { buttons?: { id: string; title: string }[] };
 
-export function WhatsApp({ detail }: { detail: ApplicationDetail }) {
+export async function WhatsApp({ detail }: { detail: ApplicationDetail }) {
   const conv = detail.conversation;
   const windowOpen = !!conv?.window_expires_at && new Date(conv.window_expires_at) > new Date();
   const composer =
@@ -31,6 +32,7 @@ export function WhatsApp({ detail }: { detail: ApplicationDetail }) {
         applicationId={detail.application.id}
         firstName={detail.candidate.first_name ?? detail.candidate.full_name.split(/\s+/)[0] ?? ""}
         jobTitle={detail.pipeline.profile_title ?? ""}
+        senderName={MOCK ? "" : await senderName()}
         windowOpen={windowOpen}
       />
     ) : null;
@@ -152,4 +154,10 @@ function Row({ label, value }: { label: string; value: string }) {
       <dd className="text-right text-ink">{value}</dd>
     </div>
   );
+}
+
+/** Quien envía la plantilla, para variables como "Soy {{1}} de PRIMEHRINNOVATION". */
+async function senderName(): Promise<string> {
+  const user = await getCurrentUser();
+  return user.full_name?.trim() || "";
 }
