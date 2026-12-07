@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ArrowLeft, FileText, Image as ImageIcon, Mic, Video } from "lucide-react";
+import { ArrowLeft, FileText, Image as ImageIcon, MessageCircle, Mic, Video } from "lucide-react";
 import { requireAdmin } from "@/lib/dal";
 import { createClient } from "@/lib/supabase/server";
 import { PageHeader } from "@/components/ui/page-header";
@@ -155,90 +155,97 @@ export default async function ContactConversationPage(props: { params: Promise<{
         actions={backButton}
       />
 
-      <div className="grid gap-5 lg:grid-cols-[1fr_18rem]">
-        <div className="rounded-card border border-line bg-canvas p-4">
-          {error && <p className={`${alertErrorClass} mb-3`}>Whaapy: {error}</p>}
-          {hasMore && oldestId && (
-            <div className="mb-3 text-center">
-              <Link href={selfHref({ ...(currentConv ? { conv: currentConv } : {}), antes: oldestId })} className="text-xs text-ink-muted hover:text-forest">
-                Ver mensajes anteriores
-              </Link>
-            </div>
-          )}
-          {before && (
-            <div className="mb-3 text-center">
-              <Link href={selfHref(currentConv ? { conv: currentConv } : {})} className="text-xs text-ink-muted hover:text-forest">
-                Volver a los más recientes
-              </Link>
-            </div>
-          )}
-          <div className="space-y-3">
-            {messages.map((m, i) => {
-              const dayKey = days[i]!;
-              const showDay = i === 0 || dayKey !== days[i - 1];
-              return (
-                <div key={m.id}>
-                  {showDay && (
-                    <p className="my-2 text-center text-[11px] font-medium uppercase tracking-wide text-ink-faint">{fmtDay(dayKey, { weekday: "long", day: "numeric", month: "long" })}</p>
-                  )}
-                  <Bubble message={m} />
-                </div>
-              );
-            })}
-            {messages.length === 0 && !error && <p className="py-6 text-center text-sm text-ink-muted">Sin mensajes en esta conversación.</p>}
-          </div>
-        </div>
-
-        <aside className="space-y-4">
-          {applications.length > 0 && (
-            <div id="en-prime" className="scroll-mt-6 rounded-card border border-line bg-surface p-4 text-sm target:ring-2 target:ring-leaf/40">
-              <p className="mb-2 text-xs font-medium uppercase tracking-wide text-ink-muted">En Prime</p>
-              <ul className="space-y-4">
-                {applications.map((a) => (
-                  <li key={a.id}>
-                    <Link href={`/candidatos/${a.id}`} className="font-medium text-forest hover:underline">
+      {/* Responsable y asignación arriba, a todo lo ancho: en el lateral angosto se salían de la pantalla. */}
+      <div className={`mb-5 grid gap-4 ${applications.length ? "lg:grid-cols-2" : ""}`}>
+        {applications.length > 0 && (
+          <section id="en-prime" className="min-w-0 scroll-mt-6 rounded-card border border-line bg-surface p-4 text-sm target:ring-2 target:ring-leaf/40">
+            <h2 className="mb-3 text-xs font-medium uppercase tracking-wide text-ink-muted">En Prime</h2>
+            <ul className="space-y-4">
+              {applications.map((a) => (
+                <li key={a.id} className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Link href={`/candidatos/${a.id}`} className="min-w-0 break-words font-medium text-forest hover:underline">
                       {a.job_profiles?.title ?? "Postulación"}
                     </Link>
-                    <span className="ml-2 text-xs text-ink-muted">{STAGE_LABELS[a.stage]}</span>
-                    <AssignedRecruiter
-                      applicationId={a.id}
-                      recruiterId={a.assigned_recruiter_id}
-                      recruiterName={a.assigned_recruiter_id ? (userName.get(a.assigned_recruiter_id) ?? null) : null}
-                      team={(withLoad[a.profile_id] ?? []).map((t) => ({ id: t.id, full_name: `${t.full_name} · ${t.load} en proceso` }))}
-                    />
-                  </li>
-                ))}
-              </ul>
-            </div>
+                    <Pill>{STAGE_LABELS[a.stage]}</Pill>
+                  </div>
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    <ButtonLink href={`/candidatos/${a.id}?tab=whatsapp`} className="px-3 py-1.5 text-xs">
+                      <MessageCircle className="size-4" aria-hidden />
+                      Ir a la conversación
+                    </ButtonLink>
+                    <ButtonLink href={`/candidatos/${a.id}`} variant="secondary" className="px-3 py-1.5 text-xs">
+                      Abrir ficha
+                    </ButtonLink>
+                  </div>
+                  <AssignedRecruiter
+                    applicationId={a.id}
+                    recruiterId={a.assigned_recruiter_id}
+                    recruiterName={a.assigned_recruiter_id ? (userName.get(a.assigned_recruiter_id) ?? null) : null}
+                    team={(withLoad[a.profile_id] ?? []).map((t) => ({ id: t.id, full_name: `${t.full_name} · ${t.load} en proceso` }))}
+                  />
+                </li>
+              ))}
+            </ul>
+            <p className="mt-3 text-xs text-ink-faint">En la conversación de la ficha se contesta y se mandan plantillas.</p>
+          </section>
+        )}
+        <section id="asignar" className="min-w-0 scroll-mt-6 rounded-card border border-line bg-surface p-4 text-sm target:ring-2 target:ring-leaf/40">
+          <h2 className="mb-1 text-xs font-medium uppercase tracking-wide text-ink-muted">{applications.length ? "Postular a otra vacante" : "Dar de alta y asignar"}</h2>
+          <p className="mb-3 text-xs text-ink-muted">
+            {candidate ? "Ya es candidato; se le agrega esta postulación." : "Todavía no es candidato."} Solo aparecen los reclutadores que trabajan la vacante, con cuántos postulantes llevan en proceso en ella.
+          </p>
+          {vacancies.length ? (
+            <AssignForm contactId={contactId} vacancies={vacancies} teams={withLoad} defaultProfileId={suggestedProfile} />
+          ) : (
+            <p className="text-xs text-ink-muted">No hay más vacantes abiertas.</p>
           )}
-          <div id="asignar" className="scroll-mt-6 rounded-card border border-line bg-surface p-4 text-sm target:ring-2 target:ring-leaf/40">
-            <p className="mb-1 text-xs font-medium uppercase tracking-wide text-ink-muted">{applications.length ? "Postular a otra vacante" : "Dar de alta y asignar"}</p>
-            <p className="mb-3 text-xs text-ink-muted">
-              {candidate ? "Ya es candidato; se le agrega esta postulación." : "Todavía no es candidato."} Solo aparecen los reclutadores que trabajan la vacante, con cuántos postulantes llevan en proceso en ella.
-            </p>
-            {vacancies.length ? (
-              <AssignForm contactId={contactId} vacancies={vacancies} teams={withLoad} defaultProfileId={suggestedProfile} />
-            ) : (
-              <p className="text-xs text-ink-muted">No hay más vacantes abiertas.</p>
-            )}
-          </div>
-          {conversationIds.length > 1 && (
-            <div className="rounded-card border border-line bg-surface p-4 text-sm">
-              <p className="mb-2 text-xs font-medium uppercase tracking-wide text-ink-muted">Conversaciones</p>
-              <ul className="space-y-1">
-                {conversationIds.map((id, i) => (
-                  <li key={id}>
-                    <Link href={selfHref({ conv: id })} className={id === currentConv ? "font-medium text-forest" : "text-ink-muted hover:text-forest"}>
-                      {i === 0 ? "La más reciente" : `Anterior ${i}`}
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-          <p className="text-xs text-ink-faint">Se lee directo de Whaapy; para contestar, usa la ficha del candidato o el inbox de Whaapy.</p>
-        </aside>
+        </section>
       </div>
+
+      <section className="rounded-card border border-line bg-canvas p-4">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-xs font-medium uppercase tracking-wide text-ink-muted">Conversación en WhatsApp</h2>
+          {conversationIds.length > 1 && (
+            <div className="flex flex-wrap gap-3 text-xs">
+              {conversationIds.map((id, i) => (
+                <Link key={id} href={selfHref({ conv: id })} className={id === currentConv ? "font-medium text-forest" : "text-ink-muted hover:text-forest"}>
+                  {i === 0 ? "La más reciente" : `Anterior ${i}`}
+                </Link>
+              ))}
+            </div>
+          )}
+        </div>
+        {error && <p className={`${alertErrorClass} mb-3`}>Whaapy: {error}</p>}
+        {hasMore && oldestId && (
+          <div className="mb-3 text-center">
+            <Link href={selfHref({ ...(currentConv ? { conv: currentConv } : {}), antes: oldestId })} className="text-xs text-ink-muted hover:text-forest">
+              Ver mensajes anteriores
+            </Link>
+          </div>
+        )}
+        {before && (
+          <div className="mb-3 text-center">
+            <Link href={selfHref(currentConv ? { conv: currentConv } : {})} className="text-xs text-ink-muted hover:text-forest">
+              Volver a los más recientes
+            </Link>
+          </div>
+        )}
+        <div className="space-y-3">
+          {messages.map((m, i) => {
+            const dayKey = days[i]!;
+            const showDay = i === 0 || dayKey !== days[i - 1];
+            return (
+              <div key={m.id}>
+                {showDay && <p className="my-2 text-center text-[11px] font-medium uppercase tracking-wide text-ink-faint">{fmtDay(dayKey, { weekday: "long", day: "numeric", month: "long" })}</p>}
+                <Bubble message={m} />
+              </div>
+            );
+          })}
+          {messages.length === 0 && !error && <p className="py-6 text-center text-sm text-ink-muted">Sin mensajes en esta conversación.</p>}
+        </div>
+        <p className="mt-3 text-xs text-ink-faint">Se lee directo de Whaapy. {applications.length ? "Para contestar, usa “Ir a la conversación”." : "Para contestar, dalo de alta y usa la conversación de su ficha, o el inbox de Whaapy."}</p>
+      </section>
     </div>
   );
 }

@@ -38,7 +38,7 @@ export function AssignedRecruiter({
       <label htmlFor="recruiter_id" className="text-ink-muted">
         Responsable
       </label>
-      <select id="recruiter_id" name="recruiter_id" key={recruiterId ?? "none"} defaultValue={recruiterId ?? ""} className="rounded-lg border border-line bg-surface px-2 py-1.5 text-xs text-ink">
+      <select id="recruiter_id" name="recruiter_id" key={recruiterId ?? "none"} defaultValue={recruiterId ?? ""} className="min-w-0 max-w-full rounded-lg border border-line bg-surface px-2 py-1.5 text-xs text-ink">
         <option value="">Sin responsable</option>
         {options.map((r) => (
           <option key={r.id} value={r.id}>

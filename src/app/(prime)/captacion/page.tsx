@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { MessageCircle } from "lucide-react";
 import { requireAdmin } from "@/lib/dal";
 import { createClient } from "@/lib/supabase/server";
 import { PageHeader } from "@/components/ui/page-header";
@@ -146,7 +147,7 @@ export default async function CaptacionPage(props: { searchParams: Promise<Searc
         <>
           {truncated && <p className="mb-3 text-sm text-amber">Se muestran los {contacts.length} más recientes; usa la búsqueda o las fechas para encontrar el resto.</p>}
           <SimpleTable
-            headers={["Contacto", "Empezó", "Mensaje inicial", "Vacante", "Responsable", "Último contacto"]}
+            headers={["Contacto", "Empezó", "Mensaje inicial", "Vacante", "Responsable", "Último contacto", ""]}
             rows={shown.map((c) => {
               const phone = toE164Mx(c.phone_number);
               const apps = phone ? (byPhone.get(phone) ?? []) : [];
@@ -195,6 +196,10 @@ export default async function CaptacionPage(props: { searchParams: Promise<Searc
                 <span key="u" className="whitespace-nowrap text-xs">
                   {c.last_contact_at ? timeAgo(c.last_contact_at) : "—"}
                 </span>,
+                <Link key="g" href={href} className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-forest px-2.5 py-1 text-xs font-medium text-on-forest transition hover:bg-forest-deep">
+                  <MessageCircle className="size-3.5" aria-hidden />
+                  Ir a la conversación
+                </Link>,
               ];
             })}
             empty={q || from || to || assigned !== "todos" ? "Ningún contacto coincide con los filtros" : `Ningún contacto con el tag "${SOCIAL_TAG}"`}
