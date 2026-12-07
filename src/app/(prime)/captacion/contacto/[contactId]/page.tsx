@@ -14,6 +14,10 @@ import { toE164Mx } from "@/lib/domain/phone";
 import { fmtDateTime, fmtDay, fmtPhone, fmtTime } from "@/lib/format";
 import { utcIsoToZoned } from "@/lib/domain/time";
 import { backHref } from "../../filters";
+import { listVacancyTeams } from "@/lib/queries/assignments";
+import { AssignedRecruiter } from "@/components/candidate/assigned-recruiter";
+import { STAGE_LABELS } from "@/lib/labels";
+import { AssignForm, type TeamMember } from "./assign-form";
 
 export const metadata: Metadata = { title: "Conversación · Captación · Prime HR Innovation" };
 
@@ -90,13 +94,34 @@ export default async function ContactConversationPage(props: { params: Promise<{
     );
   }
 
-  // ¿Ya está en Prime? Enlaces a sus fichas (el admin ve todas).
+  // ¿Ya está en Prime? Sus postulaciones con su responsable, y los reclutadores que se le pueden asignar.
   const phone = toE164Mx(contact.phone_number);
   const supabase = await createClient();
-  const { data: candidate } = phone
-    ? await supabase.from("candidates").select("id, applications(id, stage, job_profiles(title))").eq("phone_e164", phone).maybeSingle()
-    : { data: null };
+  const [{ data: candidate }, teams, { data: vacancyRows }, loadRows, { data: users }, { data: lead }] = await Promise.all([
+    phone
+      ? supabase.from("candidates").select("id, applications(id, stage, profile_id, assigned_recruiter_id, job_profiles(title))").eq("phone_e164", phone).maybeSingle()
+      : Promise.resolve({ data: null }),
+    listVacancyTeams(),
+    supabase.from("job_profiles").select("id, title, clients(name)").neq("status", "closed").order("title"),
+    // Carga de cada reclutador: postulantes en proceso por vacante (como el reparto automático).
+    activeLoads(supabase),
+    supabase.from("users").select("id, full_name, email"),
+    supabase.from("social_leads").select("profile_id").eq("whaapy_contact_id", contactId).maybeSingle(),
+  ]);
   const applications = candidate?.applications ?? [];
+  const load = new Map<string, number>();
+  for (const r of loadRows) {
+    const k = `${r.profile_id}:${r.assigned_recruiter_id}`;
+    load.set(k, (load.get(k) ?? 0) + 1);
+  }
+  const withLoad: Record<string, TeamMember[]> = {};
+  for (const [profileId, team] of Object.entries(teams)) {
+    withLoad[profileId] = team.map((t) => ({ ...t, load: load.get(`${profileId}:${t.id}`) ?? 0 })).sort((a, b) => a.load - b.load || a.full_name.localeCompare(b.full_name));
+  }
+  const userName = new Map((users ?? []).map((u) => [u.id, u.full_name || u.email]));
+  const appliedProfiles = new Set(applications.map((a) => a.profile_id));
+  const vacancies = (vacancyRows ?? []).filter((v) => !appliedProfiles.has(v.id)).map((v) => ({ id: v.id, label: `${v.title}${v.clients?.name ? ` · ${v.clients.name}` : ""}` }));
+  const suggestedProfile = lead?.profile_id && vacancies.some((v) => v.id === lead.profile_id) ? lead.profile_id : undefined;
 
   const currentConv = conversationId && conversationIds.includes(conversationId) ? conversationId : conversationIds[0];
   const selfHref = (extra: Record<string, string>) => {
@@ -162,20 +187,36 @@ export default async function ContactConversationPage(props: { params: Promise<{
         </div>
 
         <aside className="space-y-4">
-          <div className="rounded-card border border-line bg-surface p-4 text-sm">
-            <p className="mb-2 text-xs font-medium uppercase tracking-wide text-ink-muted">En Prime</p>
-            {applications.length ? (
-              <ul className="space-y-2">
+          {applications.length > 0 && (
+            <div className="rounded-card border border-line bg-surface p-4 text-sm">
+              <p className="mb-2 text-xs font-medium uppercase tracking-wide text-ink-muted">En Prime</p>
+              <ul className="space-y-4">
                 {applications.map((a) => (
                   <li key={a.id}>
                     <Link href={`/candidatos/${a.id}`} className="font-medium text-forest hover:underline">
                       {a.job_profiles?.title ?? "Postulación"}
                     </Link>
+                    <span className="ml-2 text-xs text-ink-muted">{STAGE_LABELS[a.stage]}</span>
+                    <AssignedRecruiter
+                      applicationId={a.id}
+                      recruiterId={a.assigned_recruiter_id}
+                      recruiterName={a.assigned_recruiter_id ? (userName.get(a.assigned_recruiter_id) ?? null) : null}
+                      team={(withLoad[a.profile_id] ?? []).map((t) => ({ id: t.id, full_name: `${t.full_name} · ${t.load} en proceso` }))}
+                    />
                   </li>
                 ))}
               </ul>
+            </div>
+          )}
+          <div className="rounded-card border border-line bg-surface p-4 text-sm">
+            <p className="mb-1 text-xs font-medium uppercase tracking-wide text-ink-muted">{applications.length ? "Postular a otra vacante" : "Dar de alta y asignar"}</p>
+            <p className="mb-3 text-xs text-ink-muted">
+              {candidate ? "Ya es candidato; se le agrega esta postulación." : "Todavía no es candidato."} Solo aparecen los reclutadores que trabajan la vacante, con cuántos postulantes llevan en proceso en ella.
+            </p>
+            {vacancies.length ? (
+              <AssignForm contactId={contactId} vacancies={vacancies} teams={withLoad} defaultProfileId={suggestedProfile} />
             ) : (
-              <p className="text-ink-muted">{candidate ? "Es candidato, sin postulaciones." : "Todavía no es candidato."}</p>
+              <p className="text-xs text-ink-muted">No hay más vacantes abiertas.</p>
             )}
           </div>
           {conversationIds.length > 1 && (
@@ -197,6 +238,24 @@ export default async function ContactConversationPage(props: { params: Promise<{
       </div>
     </div>
   );
+}
+
+/** Postulaciones en proceso con responsable (vacante, reclutador), en páginas de 1000 (tope de PostgREST). */
+async function activeLoads(supabase: Awaited<ReturnType<typeof createClient>>): Promise<{ profile_id: string; assigned_recruiter_id: string | null }[]> {
+  const rows: { profile_id: string; assigned_recruiter_id: string | null }[] = [];
+  for (let from = 0; from < 50_000; from += 1000) {
+    const { data, error } = await supabase
+      .from("applications")
+      .select("profile_id, assigned_recruiter_id")
+      .not("assigned_recruiter_id", "is", null)
+      .not("stage", "in", "(hired,discarded)")
+      .order("id")
+      .range(from, from + 999);
+    if (error) throw error;
+    rows.push(...data);
+    if (data.length < 1000) break;
+  }
+  return rows;
 }
 
 function Bubble({ message: m }: { message: WhaapyMessage }) {
