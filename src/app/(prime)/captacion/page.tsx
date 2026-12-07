@@ -7,7 +7,8 @@ import { Pill } from "@/components/ui/pill";
 import { Button } from "@/components/ui/button";
 import { Tabs } from "@/components/ui/tabs";
 import { inputClass, alertErrorClass } from "@/components/ui/form";
-import type { Tone } from "@/lib/labels";
+import { STAGE_LABELS, type Tone } from "@/lib/labels";
+import type { Enums } from "@/lib/db/types";
 import { SimpleTable } from "../reportes/simple-table";
 import { searchContacts, whaapyEnabled, WhaapyError, type WhaapyContact } from "@/lib/integrations/whaapy";
 import { SOCIAL_TAG } from "@/lib/social/phrases";
@@ -110,13 +111,50 @@ export default async function CaptacionPage(props: { searchParams: Promise<Searc
     </div>
   );
 
+  // --- Contactos de Whaapy con el tag
+  let contacts: WhaapyContact[] = [];
+  let total = 0;
+  let truncated = false;
+  let error: string | null = null;
+  if (!whaapyEnabled()) error = "Falta WHAAPY_API_KEY en el servidor.";
+  else {
+    try {
+      ({ contacts, total, truncated } = await searchContacts({ tag: onlyTagged ? SOCIAL_TAG : undefined, search: q || undefined, createdFrom: from, createdTo: to }));
+    } catch (e) {
+      error = e instanceof WhaapyError ? e.message : "No se pudo leer Whaapy";
+    }
+  }
+  // Postulaciones de quien ya es candidato (por teléfono), con su responsable: de las dos tablas.
+  const phones = [...new Set([...contacts.map((c) => toE164Mx(c.phone_number)), ...(leads ?? []).map((l) => l.phone_e164)].filter((p): p is string => !!p))];
+  const byPhone = new Map<string, OwnerApp[]>();
+  for (let i = 0; i < phones.length; i += 200) {
+    const { data } = await supabase
+      .from("candidates")
+      .select("phone_e164, applications(id, stage, assigned_recruiter_id, created_at, job_profiles(title))")
+      .in("phone_e164", phones.slice(i, i + 200));
+    for (const row of data ?? []) {
+      const apps = (row.applications ?? [])
+        .map((a) => ({
+          id: a.id,
+          title: a.job_profiles?.title ?? "Postulación",
+          active: a.stage !== "hired" && a.stage !== "discarded",
+          stage: a.stage,
+          recruiter: a.assigned_recruiter_id ? (userName.get(a.assigned_recruiter_id) ?? "Reclutador") : null,
+          created_at: a.created_at,
+        }))
+        .sort((x, y) => Number(y.active) - Number(x.active) || y.created_at.localeCompare(x.created_at));
+      byPhone.set(row.phone_e164, apps);
+    }
+  }
+  const knownCount = contacts.filter((c) => byPhone.has(toE164Mx(c.phone_number) ?? "")).length;
+
   // --- Registro
   const leadsTab = (
     <SimpleTable
       headers={["Contacto", "Mensaje inicial", "Vacante", "Resultado", "Responsable", "Empezó"]}
       rows={(leads ?? []).map((l) => {
         const st = LEAD_STATUS[l.status] ?? { label: l.status, tone: "neutral" as Tone };
-        const recruiter = l.applications?.assigned_recruiter_id ? userName.get(l.applications.assigned_recruiter_id) : null;
+        const own = l.phone_e164 ? (byPhone.get(l.phone_e164) ?? []) : [];
         return [
           <div key="c" className="min-w-0">
             <Link href={contactHref(l.whaapy_contact_id, sp, "registro")} className="font-medium text-forest hover:underline" title="Ver su conversación de WhatsApp">
@@ -141,7 +179,7 @@ export default async function CaptacionPage(props: { searchParams: Promise<Searc
           <div key="s" title={l.detail ?? undefined}>
             <Pill tone={st.tone}>{st.label}</Pill>
           </div>,
-          recruiter ?? "—",
+          own.length ? <Owners key="r" apps={own} /> : l.applications?.assigned_recruiter_id ? (userName.get(l.applications.assigned_recruiter_id) ?? "—") : "—",
           <span key="w" className="whitespace-nowrap text-xs" title={`Última revisión: ${fmtDateTime(l.updated_at)}`}>
             {fmtDateTime(l.created_at)}
           </span>,
@@ -151,26 +189,6 @@ export default async function CaptacionPage(props: { searchParams: Promise<Searc
     />
   );
 
-  // --- Contactos de Whaapy con el tag
-  let contacts: WhaapyContact[] = [];
-  let total = 0;
-  let truncated = false;
-  let error: string | null = null;
-  if (!whaapyEnabled()) error = "Falta WHAAPY_API_KEY en el servidor.";
-  else {
-    try {
-      ({ contacts, total, truncated } = await searchContacts({ tag: onlyTagged ? SOCIAL_TAG : undefined, search: q || undefined, createdFrom: from, createdTo: to }));
-    } catch (e) {
-      error = e instanceof WhaapyError ? e.message : "No se pudo leer Whaapy";
-    }
-  }
-  const phones = [...new Set(contacts.map((c) => toE164Mx(c.phone_number)).filter((p): p is string => !!p))];
-  const known = new Set<string>();
-  for (let i = 0; i < phones.length; i += 200) {
-    const { data } = await supabase.from("candidates").select("phone_e164").in("phone_e164", phones.slice(i, i + 200));
-    for (const row of data ?? []) known.add(row.phone_e164);
-  }
-  const knownCount = contacts.filter((c) => known.has(toE164Mx(c.phone_number) ?? "")).length;
 
   const contactsTab = (
     <div>
@@ -188,7 +206,7 @@ export default async function CaptacionPage(props: { searchParams: Promise<Searc
         <>
           {truncated && <p className="mb-3 text-sm text-amber">Se muestran los {contacts.length} más recientes; usa la búsqueda para encontrar el resto.</p>}
           <SimpleTable
-            headers={["Contacto", "Teléfono", "Tags", "Ciudad", "Empezó", "Último contacto", "En Prime"]}
+            headers={["Contacto", "Teléfono", "Tags", "Ciudad", "Empezó", "Último contacto", "Responsable"]}
             rows={contacts.map((c) => {
               const phone = toE164Mx(c.phone_number);
               return [
@@ -211,7 +229,7 @@ export default async function CaptacionPage(props: { searchParams: Promise<Searc
                 c.city || "—",
                 <span key="e" className="whitespace-nowrap text-xs">{fmtDateTime(c.created_at)}</span>,
                 c.last_contact_at ? timeAgo(c.last_contact_at) : "—",
-                phone && known.has(phone) ? <Pill key="c" tone="mint">Ya es candidato</Pill> : <Pill key="c">Nuevo</Pill>,
+                phone && byPhone.has(phone) ? <Owners key="c" apps={byPhone.get(phone)!} /> : <Pill key="c">Nuevo</Pill>,
               ];
             })}
             empty={q || from || to ? "Ningún contacto coincide con el rango o la búsqueda" : `Ningún contacto con el tag "${SOCIAL_TAG}"`}
@@ -265,5 +283,33 @@ export default async function CaptacionPage(props: { searchParams: Promise<Searc
         ]}
       />
     </div>
+  );
+}
+
+type OwnerApp = { id: string; title: string; active: boolean; stage: Enums<"application_stage">; recruiter: string | null; created_at: string };
+
+/**
+ * Responsable de cada postulación del contacto (las en proceso primero). Con una sola vacante basta el
+ * nombre; con varias, cada uno con su vacante. Contratados y descartados se ven en gris.
+ */
+function Owners({ apps }: { apps: OwnerApp[] }) {
+  if (!apps.length) return <span className="text-xs text-ink-muted">Candidato sin postulaciones</span>;
+  return (
+    <ul className="space-y-0.5">
+      {apps.map((a) => (
+        <li key={a.id} className={`text-sm ${a.active ? "" : "text-ink-faint"}`} title={`${a.title} · ${STAGE_LABELS[a.stage]}`}>
+          <Link href={`/candidatos/${a.id}`} className="hover:text-forest hover:underline">
+            {a.recruiter ?? <span className={a.active ? "text-amber" : ""}>Sin responsable</span>}
+          </Link>
+          {(apps.length > 1 || !a.active) && (
+            <span className="text-xs text-ink-muted">
+              {" "}
+              · {a.title}
+              {!a.active && ` (${STAGE_LABELS[a.stage].toLowerCase()})`}
+            </span>
+          )}
+        </li>
+      ))}
+    </ul>
   );
 }
