@@ -93,14 +93,17 @@ export default async function CaptacionPage(props: { searchParams: Promise<Searc
   const chunks = <T,>(list: T[]) => Array.from({ length: Math.ceil(list.length / 200) }, (_, i) => list.slice(i * 200, i * 200 + 200));
   await Promise.all([
     ...chunks(ids).map(async (part) => {
-      const { data } = await supabase.from("social_leads").select("whaapy_contact_id, first_message, status, profile_id, detail").in("whaapy_contact_id", part);
+      const { data, error } = await supabase.from("social_leads").select("whaapy_contact_id, first_message, status, profile_id, detail").in("whaapy_contact_id", part);
+      if (error) throw new Error(`No se pudo leer la captación: ${error.message}`);
       for (const l of data ?? []) leadById.set(l.whaapy_contact_id, l);
     }),
     ...chunks(phones).map(async (part) => {
-      const { data } = await supabase
+      const { data, error } = await supabase
         .from("candidates")
-        .select("phone_e164, applications(id, stage, assigned_recruiter_id, created_at, job_profiles(title))")
+        .select("phone_e164, applications!applications_candidate_id_fkey(id, stage, assigned_recruiter_id, created_at, job_profiles(title))")
         .in("phone_e164", part);
+      // Sin la llave explícita (0034) falla; mejor un error visible que todos "Sin asignar".
+      if (error) throw new Error(`No se pudieron leer los candidatos: ${error.message}`);
       for (const row of data ?? []) {
         const apps = (row.applications ?? [])
           .map((a) => ({

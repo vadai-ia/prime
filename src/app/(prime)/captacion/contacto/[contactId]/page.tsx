@@ -97,10 +97,10 @@ export default async function ContactConversationPage(props: { params: Promise<{
   // ¿Ya está en Prime? Sus postulaciones con su responsable, y los reclutadores que se le pueden asignar.
   const phone = toE164Mx(contact.phone_number);
   const supabase = await createClient();
-  const [{ data: candidate }, teams, { data: vacancyRows }, loadRows, { data: users }, { data: lead }] = await Promise.all([
+  const [{ data: candidate, error: candidateError }, teams, { data: vacancyRows }, loadRows, { data: users }, { data: lead }] = await Promise.all([
     phone
-      ? supabase.from("candidates").select("id, applications(id, stage, profile_id, assigned_recruiter_id, job_profiles(title))").eq("phone_e164", phone).maybeSingle()
-      : Promise.resolve({ data: null }),
+      ? supabase.from("candidates").select("id, applications!applications_candidate_id_fkey(id, stage, profile_id, assigned_recruiter_id, job_profiles(title))").eq("phone_e164", phone).maybeSingle()
+      : Promise.resolve({ data: null, error: null }),
     listVacancyTeams(),
     supabase.from("job_profiles").select("id, title, clients(name)").neq("status", "closed").order("title"),
     // Carga de cada reclutador: postulantes en proceso por vacante (como el reparto automático).
@@ -108,6 +108,9 @@ export default async function ContactConversationPage(props: { params: Promise<{
     supabase.from("users").select("id, full_name, email"),
     supabase.from("social_leads").select("profile_id").eq("whaapy_contact_id", contactId).maybeSingle(),
   ]);
+  // Desde 0034 hay dos relaciones candidatos ↔ postulaciones: sin la llave explícita la consulta falla.
+  // Un error aquí no es "no es candidato": se corta para no ofrecer un alta que la base va a rechazar.
+  if (candidateError) throw new Error(`No se pudo leer el candidato: ${candidateError.message}`);
   const applications = candidate?.applications ?? [];
   const load = new Map<string, number>();
   for (const r of loadRows) {
