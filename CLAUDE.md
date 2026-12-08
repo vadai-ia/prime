@@ -19,7 +19,7 @@ Decididas con Prime el 11 sep 2026; desde el 2 dic 2026 cada postulante tiene un
 - **Service role** solo en webhooks, cron, jobs, Storage, los tokens de `user_integrations` (`microsoft-graph.ts`), la administración de cuentas en Auth (`src/actions/users.ts`) y el login fallido, que lee solo el rol y si la cuenta está activa (`src/actions/auth.ts`). Con service role no hay RLS: quien lo use para leer candidatos o clientes a nombre de un usuario tiene que filtrar por la misma regla.
 - **Lista negra** (0021): la base rechaza cualquier postulación de una persona marcada (`candidate_blacklisted`). Un flujo nuevo que dé de alta candidatos (WhatsApp, carga masiva) pregunta antes `is_blacklisted()` y nunca le muestra el motivo a quien no sea admin.
 - **Distintivo de contratado** (0034): `candidates.hired_badge_at` / `hired_application_id` los escribe solo el trigger `applications_hired_badge`; el candado `candidates_guard_hired_badge` ignora cualquier escritura a mano. Para corregirlo se cambia la etapa de la postulación (se recalcula solo) o, si quedara desfasado, `select app.refresh_hired_badge('<candidate_id>')`.
-- Avisos sobre un candidato: `app.notify_application()` (admins y su responsable). `notify_staff()` es para avisos generales del sistema y solo lo llama el service role.
+- Avisos sobre un candidato: `app.notify_application()` (admins y su responsable). `notify_staff()` es para avisos generales del sistema y solo lo llama el service role. Mensaje de WhatsApp de un candidato: `notify_wa_inbound()` (0041), solo a su responsable, un aviso sin leer por postulación que se actualiza.
 
 ## Cómo se trabaja aquí
 

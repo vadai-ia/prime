@@ -34,6 +34,16 @@ const LEAD_NOTE: Record<string, { label: string; tone: Tone }> = {
   error: { label: "Error", tone: "danger" },
 };
 
+/** Resultado del reparto por tag (social_leads.status) en la tabla "Asignados por tag". */
+const TAG_RESULT: Record<string, { label: string; tone: Tone }> = {
+  assigned: { label: "Asignado", tone: "forest" },
+  no_recruiter: { label: "Vacante sin reclutadores", tone: "amber" },
+  already_applied: { label: "No se tocó", tone: "neutral" },
+  no_match: { label: "Lo decide un admin", tone: "amber" },
+  blacklisted: { label: "Lista negra", tone: "danger" },
+  error: { label: "Error", tone: "danger" },
+};
+
 /**
  * Captación por redes sociales (0038). Solo admin.
  * - Contactos: los de Whaapy (API, por fecha en que empezaron), con lo que hizo el reparto automático
@@ -50,9 +60,18 @@ export default async function CaptacionPage(props: { searchParams: Promise<Searc
   const today = todayMx();
   const supabase = await createClient();
 
-  const [{ data: phrases }, { data: tagRules }, { data: profiles }, found, tags] = await Promise.all([
+  const [{ data: phrases }, { data: tagRules }, { data: tagLeads, error: tagLeadsError }, { data: profiles }, found, tags] = await Promise.all([
     supabase.from("social_phrases").select("id, phrase, profile_id, created_at").order("created_at", { ascending: false }),
     supabase.from("social_tags").select("id, tag, profile_id, created_at").order("created_at", { ascending: false }),
+    // Lo que hizo el reparto por tag: a quién, a qué vacante y con qué reclutador.
+    supabase
+      .from("social_leads")
+      .select(
+        "whaapy_contact_id, contact_name, phone_e164, status, detail, profile_id, updated_at, social_tags!social_leads_tag_id_fkey(tag), applications!social_leads_application_id_fkey(id, users!applications_assigned_recruiter_id_fkey(full_name))",
+      )
+      .not("tag_id", "is", null)
+      .order("updated_at", { ascending: false })
+      .limit(100),
     supabase.from("job_profiles").select("id, title, status, clients(name)").neq("status", "closed").order("title"),
     loadSocialContacts(supabase, filters),
     whaapyEnabled() ? listContactTags().catch((): WhaapyTagCount[] => []) : Promise.resolve<WhaapyTagCount[]>([]),
@@ -233,6 +252,44 @@ export default async function CaptacionPage(props: { searchParams: Promise<Searc
         ])}
         empty="Todavía no hay tags asociados"
       />
+      <h3 className="pt-2 text-base font-medium text-ink">Asignados por tag</h3>
+      <p className="text-sm text-ink-muted">
+        Los últimos 100 contactos que pasaron por el reparto por tag. Después de pulsar el botón, actualiza la página en un minuto para ver los nuevos.
+      </p>
+      {tagLeadsError ? (
+        <p className={alertErrorClass}>No se pudo leer el registro: {tagLeadsError.message}</p>
+      ) : (
+        <SimpleTable
+          headers={["Contacto", "Tag", "Vacante", "Reclutador", "Resultado", "Cuándo"]}
+          align={["left", "left", "left", "left", "left", "left"]}
+          rows={(tagLeads ?? []).map((l) => {
+            const app = l.applications;
+            const recruiter = app?.users?.full_name;
+            const result = TAG_RESULT[l.status] ?? { label: l.status, tone: "neutral" as Tone };
+            return [
+              <span key="c" className="flex flex-col">
+                {app ? (
+                  <Link href={`/candidatos/${app.id}`} className="font-medium text-forest hover:underline">
+                    {l.contact_name ?? fmtPhone(l.phone_e164 ?? "")}
+                  </Link>
+                ) : (
+                  <span className="font-medium">{l.contact_name ?? fmtPhone(l.phone_e164 ?? "")}</span>
+                )}
+                {l.contact_name && l.phone_e164 && <span className="text-xs text-ink-muted">{fmtPhone(l.phone_e164)}</span>}
+              </span>,
+              l.social_tags?.tag ?? "—",
+              (l.profile_id && profileLabel.get(l.profile_id)) ?? "—",
+              recruiter ?? <span key="r" className="text-ink-muted">Sin asignar</span>,
+              <span key="s" className="flex flex-col gap-0.5">
+                <Pill tone={result.tone}>{result.label}</Pill>
+                {l.detail && <span className="text-xs text-ink-muted">{l.detail}</span>}
+              </span>,
+              fmtDateTime(l.updated_at),
+            ];
+          })}
+          empty="Todavía nadie ha entrado por tag"
+        />
+      )}
     </section>
   );
 

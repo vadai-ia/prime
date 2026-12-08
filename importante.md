@@ -49,6 +49,7 @@ Todo se puede hacer en una sola sesión. Pasos detallados en `microsoft365-pasos
   4. Revisar que las vacantes tengan reclutadores asignados; si no, el contacto entra sin responsable.
   5. Probar con un teléfono propio: escribir con la frase, que la automatización ponga `fb` y ver el resultado en Captación → Registro.
 - [ ] **Captación por tag de vacante (8 dic, 0039).** Correr `supabase/manual/26_captacion_tags.sql` (3 filas en ok) **antes** de desplegar; desplegar; en Captación → "Frases/Tags" (sección Tags) asociar `ventas telasist` → Ejecutivo Telefónico de Ventas y `retencion telasist` → Ejecutivo Telefónico de Retención (TELASIST); pulsar "Asignar los que ya traen tag de vacante". A quien ya tiene reclutador no lo toca.
+- [ ] **Aviso en la campana por mensaje de WhatsApp y campana en tiempo real (8 dic, 0040-0042).** ✅ `supabase/manual/27_aviso_mensaje_whatsapp.sql` corrido el 8 dic (3 filas en ok, Realtime activo). Falta desplegar el código **antes** de desplegar: el webhook ya llama `notify_wa_inbound` (si falta, solo se registra el error y el mensaje se guarda igual).
 - [ ] **Probar en producción lo del 27 nov:**
   - sugeridos ("Correlacionar candidatos de otra vacante")
   - WhatsApp `confirmacion_entrevista_utility` y correo al agendar, con un teléfono propio

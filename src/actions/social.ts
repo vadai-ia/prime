@@ -265,5 +265,5 @@ export async function startTagAssign(): Promise<GenericTagState> {
     revalidatePath("/captacion");
   });
 
-  return { ok: true, message: "Asignando a los contactos con tag de vacante… en un minuto actualiza la página. Si son muchos, vuelve a pulsar para seguir donde se quedó." };
+  return { ok: true, message: "Asignando a los contactos con tag de vacante… En un minuto actualiza la página: abajo, en “Asignados por tag”, verás a quién se asignó, a qué vacante y con qué reclutador. Si son muchos, vuelve a pulsar para seguir donde se quedó." };
 }

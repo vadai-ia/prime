@@ -3272,6 +3272,10 @@ export type Database = {
         }
         Returns: number
       }
+      notify_wa_inbound: {
+        Args: { p_candidate_id: string; p_preview?: string }
+        Returns: number
+      }
       pick_social_recruiter: { Args: { p_profile_id: string }; Returns: string }
       set_profile_recruiters: {
         Args: { p_profile_id: string; p_recruiter_ids: string[] }
@@ -3487,6 +3491,7 @@ export type Database = {
         | "candidate_assigned"
         | "interview_scheduled"
         | "blacklist_attempt"
+        | "wa_message"
       prefilter_status:
         | "pending"
         | "in_progress"
@@ -3760,6 +3765,7 @@ export const Constants = {
         "candidate_assigned",
         "interview_scheduled",
         "blacklist_attempt",
+        "wa_message",
       ],
       prefilter_status: [
         "pending",

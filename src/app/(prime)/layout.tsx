@@ -25,7 +25,7 @@ export default async function PrimeLayout({ children }: LayoutProps<"/">) {
   const [user, notifications, cookieStore] = await Promise.all([getCurrentUser(), listMyNotifications(), cookies()]);
   await touchLastSeen(user);
   const items = session.role === "admin" ? [...NAV, { href: "/captacion", label: "Captación redes sociales" }, { href: "/configuracion", label: "Configuración" }] : NAV;
-  const bell = <NotificationBell items={notifications.items} unread={notifications.unread} />;
+  const bell = <NotificationBell items={notifications.items} unread={notifications.unread} userId={session.userId} />;
 
   return (
     <div className="flex min-h-screen bg-canvas">

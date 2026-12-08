@@ -1084,6 +1084,52 @@ from checks
 order by orden;
 """
 
+
+HEAD_27 = """-- Prime HR · migraciones 0040, 0041 y 0042 para pegar en el SQL Editor (después de 26_*.sql).
+-- Aviso en la campana cuando un candidato escribe por WhatsApp: le llega a su reclutador responsable
+-- (notify_wa_inbound). Varios mensajes seguidos actualizan el mismo aviso sin leer. La campana se
+-- actualiza sola (Realtime sobre notifications; cada quien recibe solo los suyos).
+--
+-- Correr ANTES de desplegar el código nuevo: el webhook de Whaapy ya llama notify_wa_inbound.
+-- SE PUEDE CORRER MÁS DE UNA VEZ y no toca datos. Va en dos transacciones: el tipo de aviso nuevo
+-- tiene que existir antes de usarse. Al final sale un checklist: debe decir "ok".
+--
+-- Generado por scripts/build-manual.py a partir de supabase/migrations/0040, 0041 y 0042.
+
+begin;
+
+"""
+
+TAIL_27 = """
+create schema if not exists supabase_migrations;
+create table if not exists supabase_migrations.schema_migrations (version text not null primary key, statements text[], name text);
+insert into supabase_migrations.schema_migrations (version, name) values
+  ('0040', 'wa_message_kind'),
+  ('0041', 'notify_wa_inbound'),
+  ('0042', 'notifications_realtime')
+on conflict (version) do nothing;
+
+commit;
+
+-- ---------------------------------------------------------------------------
+-- Checklist: todas las filas deben decir "ok". Si alguna dice FALTA, mándame la tabla.
+-- ---------------------------------------------------------------------------
+with
+  checks (orden, objeto, ok) as (
+    values
+      (1, 'tipo de aviso wa_message',
+          exists (select 1 from pg_enum e join pg_type t on t.oid = e.enumtypid where t.typname = 'notification_kind' and e.enumlabel = 'wa_message')),
+      (2, 'aviso de mensaje (notify_wa_inbound) solo para el servidor',
+          exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname = 'notify_wa_inbound')
+          and not has_function_privilege('authenticated', 'public.notify_wa_inbound(uuid, text)', 'execute')),
+      (3, 'campana en tiempo real (notifications en supabase_realtime)',
+          exists (select 1 from pg_publication_tables where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = 'notifications'))
+  )
+select orden, objeto, case when ok then 'ok' else 'FALTA' end as estado
+from checks
+order by orden;
+"""
+
 TARGETS = [
     {
         "out": "04_asignacion_reclutadores_y_alcance.sql",
@@ -1247,6 +1293,14 @@ TARGETS = [
         "head": HEAD_26,
         "tail": TAIL_26,
         "expected": {"table": 1, "index": 1, "trigger": 1, "policy": 1, "column": 1},
+    },
+    {
+        "out": "27_aviso_mensaje_whatsapp.sql",
+        "migrations": ["0040_wa_message_kind.sql", "0041_notify_wa_inbound.sql", "0042_notifications_realtime.sql"],
+        "head": HEAD_27,
+        "tail": TAIL_27,
+        "expected": {},
+        "separate": True,
     },
 ]
 

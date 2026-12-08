@@ -107,7 +107,7 @@ export async function processSocialContact(admin: Admin, contactId: string, opts
     tagged = matchTags(contact.tags, tagRules);
   }
   if (tagged.length > 1) {
-    await save(admin, { ...withMessage, status: "no_match", detail: "Trae tags de dos vacantes distintas: lo asigna un admin" });
+    await save(admin, { ...withMessage, tag_id: tagged[0].id, status: "no_match", detail: "Trae tags de dos vacantes distintas: lo asigna un admin" });
     return { status: "no_match", detail: "Tags de dos vacantes" };
   }
   const tagRule = tagged[0] ?? null;

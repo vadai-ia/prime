@@ -1,9 +1,10 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useCallback, useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Bell } from "lucide-react";
-import { markNotificationsRead } from "@/actions/notifications";
+import { fetchMyNotifications, markNotificationsRead } from "@/actions/notifications";
+import { createClient } from "@/lib/supabase/client";
 import { timeAgo } from "@/lib/format";
 import type { NotificationRow } from "@/lib/queries/notifications";
 
@@ -19,19 +20,64 @@ const KIND_DOT: Record<NotificationRow["kind"], string> = {
   candidate_assigned: "bg-leaf",
   interview_scheduled: "bg-info",
   blacklist_attempt: "bg-danger",
+  wa_message: "bg-forest",
   other: "bg-ink-faint",
 };
 
-/** Campana del menú lateral: avisos propios (notifications), con marcar leídas una o todas. */
-export function NotificationBell({ items, unread }: { items: NotificationRow[]; unread: number }) {
+/** Respaldo de Realtime: cada cuánto se vuelve a preguntar por avisos nuevos. */
+const POLL_MS = 60_000;
+
+/**
+ * Campana del menú lateral: avisos propios (notifications), con marcar leídas una o todas. Se actualiza
+ * sola: Realtime avisa al instante cuando cambia un aviso del usuario (0042; RLS solo le manda los
+ * suyos), cada 60 s se vuelve a preguntar por si Realtime se cayó, y también al volver a la pestaña.
+ */
+export function NotificationBell({ items: initialItems, unread: initialUnread, userId }: { items: NotificationRow[]; unread: number; userId: string }) {
   const [open, setOpen] = useState(false);
   const [pending, startTransition] = useTransition();
+  const [data, setData] = useState({ items: initialItems, unread: initialUnread });
   const router = useRouter();
+  const { items, unread } = data;
+
+  // Lo que manda el servidor al navegar manda sobre lo que ya había (ajuste durante el render, sin efecto).
+  const [fromServer, setFromServer] = useState(initialItems);
+  if (fromServer !== initialItems) {
+    setFromServer(initialItems);
+    setData({ items: initialItems, unread: initialUnread });
+  }
+
+  const refresh = useCallback(async () => {
+    const fresh = await fetchMyNotifications();
+    if (fresh) setData(fresh);
+  }, []);
+
+  useEffect(() => {
+    const timer = setInterval(() => {
+      if (document.visibilityState === "visible") void refresh();
+    }, POLL_MS);
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void refresh();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+
+    const supabase = createClient();
+    const channel = supabase
+      .channel(`notifications:${userId}`)
+      .on("postgres_changes", { event: "*", schema: "public", table: "notifications", filter: `user_id=eq.${userId}` }, () => void refresh())
+      .subscribe();
+
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisible);
+      void supabase.removeChannel(channel);
+    };
+  }, [userId, refresh]);
 
   function openItem(n: NotificationRow) {
     setOpen(false);
     startTransition(async () => {
       if (!n.read_at) await markNotificationsRead([n.id]);
+      await refresh();
       if (n.href) router.push(n.href);
     });
   }
@@ -58,7 +104,7 @@ export function NotificationBell({ items, unread }: { items: NotificationRow[]; 
             <div className="flex items-center justify-between border-b border-line px-4 py-3">
               <p className="text-sm font-semibold">Notificaciones</p>
               {unread > 0 && (
-                <button type="button" disabled={pending} onClick={() => startTransition(async () => void (await markNotificationsRead()))} className="text-xs font-medium text-forest hover:underline disabled:opacity-60">
+                <button type="button" disabled={pending} onClick={() => startTransition(async () => { await markNotificationsRead(); await refresh(); })} className="text-xs font-medium text-forest hover:underline disabled:opacity-60">
                   Marcar todas como leídas
                 </button>
               )}

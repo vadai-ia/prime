@@ -452,5 +452,18 @@ if (OLD && existsSync(OLD)) {
   check("W · no borra tags ni captación", kept.rows[0].tags === 1 && kept.rows[0].leads === 1, JSON.stringify(kept.rows));
 }
 
+// --- X. 27 (aviso de mensaje de WhatsApp): sobre la base con todo lo anterior, dos veces, sin tocar datos
+{
+  const db = await boot({ upTo: "0039" });
+  const MANUAL_27 = readFileSync(new URL("../../supabase/manual/27_aviso_mensaje_whatsapp.sql", import.meta.url), "utf8");
+  // En Supabase la publicación de Realtime ya existe; aquí se crea vacía.
+  await db.exec(`create publication supabase_realtime`);
+  const first = await runManual(db, MANUAL_27);
+  check("X · 27: checklist completo", allOk(first, 3), missing(first));
+  const again = await errorOf(() => runManual(db, MANUAL_27));
+  check("X · 27 por segunda vez no falla", !again, again ?? "");
+  check("X · 27 por segunda vez sigue completo", allOk(await runManual(db, MANUAL_27), 3));
+}
+
 console.log(failed() === 0 ? "\nTodas las verificaciones pasaron." : `\n${failed()} verificaciones fallaron.`);
 process.exit(failed() === 0 ? 0 : 1);

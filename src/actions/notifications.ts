@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { verifySession } from "@/lib/dal";
 import { createClient } from "@/lib/supabase/server";
+import { listMyNotifications, type NotificationRow } from "@/lib/queries/notifications";
 
 const idsSchema = z.array(z.string().uuid()).max(100).optional();
 
@@ -17,4 +18,13 @@ export async function markNotificationsRead(ids?: string[]): Promise<{ error?: s
   if (error) return { error: "No se pudieron marcar como leídas" };
   revalidatePath("/", "layout");
   return {};
+}
+
+/** Para que la campana se actualice sola (Realtime o cada 60 s). Solo los avisos propios: lo hace cumplir RLS. */
+export async function fetchMyNotifications(): Promise<{ items: NotificationRow[]; unread: number } | null> {
+  try {
+    return await listMyNotifications();
+  } catch {
+    return null;
+  }
 }

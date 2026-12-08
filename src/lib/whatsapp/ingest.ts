@@ -191,6 +191,14 @@ function inboundBody(m: z.infer<typeof receivedSchema>["message"], transcription
   return null;
 }
 
+/** Texto del aviso cuando el mensaje no trae texto. */
+const MEDIA_PREVIEW: Partial<Record<MessageType, string>> = {
+  image: "📷 Imagen",
+  video: "🎥 Video",
+  audio: "🎤 Audio",
+  document: "📎 Documento",
+};
+
 async function onReceived(admin: Admin, raw: unknown, receivedAt: string): Promise<IngestResult> {
   const d = receivedSchema.parse(raw);
   const phone = toE164Mx(d.message.from.startsWith("+") ? d.message.from : `+${d.message.from}`);
@@ -236,6 +244,11 @@ async function onReceived(admin: Admin, raw: unknown, receivedAt: string): Promi
     if (convError?.code === UNIQUE_VIOLATION && isNewer) await admin.from("wa_conversations").update({ last_inbound_at: at, window_expires_at: windowExpiry(at) }).eq("id", conv.id);
   }
   if (d.contact_id) await admin.from("candidates").update({ whaapy_contact_id: d.contact_id }).eq("id", conv.candidate_id).is("whaapy_contact_id", null);
+
+  // Aviso en la campana a su reclutador responsable (0041). Si falla, el mensaje ya quedó guardado.
+  const preview = inboundBody(d.message, d.transcription) ?? MEDIA_PREVIEW[type] ?? "Mensaje nuevo";
+  const { error: notifyError } = await admin.rpc("notify_wa_inbound", { p_candidate_id: conv.candidate_id, p_preview: preview });
+  if (notifyError) console.error("[whaapy] aviso de mensaje", conv.candidate_id, notifyError.message);
 
   let mediaTaskId: string | undefined;
   if (d.media_url && MEDIA_TYPES.includes(type)) {
