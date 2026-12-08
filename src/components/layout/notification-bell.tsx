@@ -60,16 +60,24 @@ export function NotificationBell({ items: initialItems, unread: initialUnread, u
     };
     document.addEventListener("visibilitychange", onVisible);
 
+    // La campana se pinta dos veces (menú lateral y menú de celular) y el cliente de Supabase es uno solo:
+    // con el mismo nombre, la segunda recibe el canal ya suscrito y .on() lanza un error que tumba la
+    // página. Cada campana usa su propio canal. Si Realtime falla, queda el respaldo de cada 60 s.
     const supabase = createClient();
-    const channel = supabase
-      .channel(`notifications:${userId}`)
-      .on("postgres_changes", { event: "*", schema: "public", table: "notifications", filter: `user_id=eq.${userId}` }, () => void refresh())
-      .subscribe();
+    let channel: ReturnType<typeof supabase.channel> | null = null;
+    try {
+      channel = supabase
+        .channel(`notifications:${userId}:${crypto.randomUUID()}`)
+        .on("postgres_changes", { event: "*", schema: "public", table: "notifications", filter: `user_id=eq.${userId}` }, () => void refresh())
+        .subscribe();
+    } catch (e) {
+      console.error("[campana] Realtime", e);
+    }
 
     return () => {
       clearInterval(timer);
       document.removeEventListener("visibilitychange", onVisible);
-      void supabase.removeChannel(channel);
+      if (channel) void supabase.removeChannel(channel);
     };
   }, [userId, refresh]);
 
