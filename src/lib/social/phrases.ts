@@ -6,6 +6,41 @@
 /** Tag que la automatización de Whaapy le pone a los contactos que llegan de Facebook. */
 export const SOCIAL_TAG = "fb";
 
+/**
+ * Tag que una automatización de Whaapy le pone a quien llega con un mensaje genérico del anuncio, que no
+ * dice la vacante ("¿Podrías darme más información de esta vacante?", "¡Hola! Quiero más información").
+ * La IA de Whaapy le pregunta si le interesa Retención o Ventas.
+ */
+export const GENERIC_TAG = "sin_vacante";
+
+/**
+ * Tags que se pusieron el 8 dic 2026 a los contactos que ya habían llegado, según su primer mensaje.
+ * Solo sirven para mostrar el mensaje en vez del nombre del tag en los filtros.
+ */
+export const MESSAGE_TAG_LABELS: Record<string, string> = {
+  msg_quiero_info: "“¡Hola! Quiero más información”",
+  msg_info_vacante: "“¿Podrías darme más información de esta vacante?”",
+  msg_me_interesa: "“¡Hola!, me interesa la vacante, ¿Podrías…?”",
+  msg_ventas: "“…información de la vacante Ventas?”",
+  msg_retencion: "“…me interesa la vacante Retención…”",
+  [GENERIC_TAG]: "Sin vacante (mensaje genérico)",
+  [SOCIAL_TAG]: "Facebook (fb)",
+};
+
+/** Mensajes prellenados de los anuncios que no dicen la vacante. Se comparan completos y normalizados. */
+export const GENERIC_MESSAGES = [
+  "¿Podrías darme más información de esta vacante?",
+  "¡Hola! Quiero más información",
+  "¡Hola!, me interesa la vacante, ¿Podrías darme más información?",
+] as const;
+
+const GENERIC_NORMALIZED = new Set(GENERIC_MESSAGES.map((m) => normalizePhrase(m)));
+
+/** Si el mensaje es uno de los genéricos (sin importar acentos, mayúsculas ni signos). */
+export function isGenericMessage(message: string | null | undefined): boolean {
+  return !!message && GENERIC_NORMALIZED.has(normalizePhrase(message));
+}
+
 export function normalizePhrase(text: string): string {
   return text
     .normalize("NFD")

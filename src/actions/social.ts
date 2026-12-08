@@ -1,12 +1,16 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { after } from "next/server";
 import { z } from "zod";
 import { assertAdmin, UnauthorizedError } from "@/lib/dal";
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { enqueue, runTaskNow } from "@/lib/queue/run";
+import { genericTagKey } from "@/lib/queue/handlers";
 import { MOCK_CORE, MOCK_WRITE_ERROR } from "@/lib/mock";
 import { normalizePhrase, SOCIAL_TAG } from "@/lib/social/phrases";
-import { getContact, hasTag, WhaapyError } from "@/lib/integrations/whaapy";
+import { getContact, hasTag, WhaapyError, whaapyEnabled } from "@/lib/integrations/whaapy";
 import { createCandidateFromBulk } from "./candidates";
 
 export type SocialPhraseState = { error?: string; ok?: boolean; message?: string } | undefined;
@@ -112,4 +116,59 @@ export async function assignSocialContact(_prev: SocialAssignState, formData: Fo
   revalidatePath("/captacion");
   revalidatePath(`/captacion/contacto/${d.contact_id}`);
   return { ok: true, message: d.recruiter_id ? "Dado de alta y asignado." : "Dado de alta sin responsable.", applicationId: result.applicationId };
+}
+
+export type GenericTagState = { error?: string; ok?: boolean; message?: string } | undefined;
+
+/** Cuánto sigue corriendo la revisión después de responder (la página tiene maxDuration = 60). */
+const GENERIC_RUN_BUDGET_MS = 55_000;
+/** Lo que dura una vuelta de social_generic_tag (su budgetMs más margen). */
+const GENERIC_HOP_MS = 27_000;
+
+/**
+ * Captación: revisa el mensaje inicial de los contactos que ya llegaron y pone el tag sin_vacante a los
+ * genéricos (tarea social_generic_tag). Corre ya, encadenando vueltas mientras alcance el tiempo; lo que
+ * falte lo termina el cron. Solo admin.
+ */
+export async function startGenericTagging(): Promise<GenericTagState> {
+  try {
+    await assertAdmin();
+  } catch (e) {
+    return { error: e instanceof UnauthorizedError ? e.message : "No autorizado" };
+  }
+  if (MOCK_CORE) return { error: MOCK_WRITE_ERROR };
+  if (!whaapyEnabled()) return { error: "Falta WHAAPY_API_KEY en el servidor." };
+
+  // Si quedó una vuelta pendiente de antes, se sigue con esa; si una está corriendo, no se empieza otra.
+  const admin = createAdminClient();
+  const { data: open } = await admin.from("scheduled_tasks").select("id, status").eq("type", "social_generic_tag").in("status", ["pending", "running"]).order("created_at");
+  if (open?.some((t) => t.status === "running")) return { ok: true, message: "Ya se está revisando. Actualiza la página en un minuto." };
+
+  let taskId = open?.[0]?.id;
+  if (!taskId) {
+    try {
+      taskId = await enqueue("social_generic_tag", { hop: 0 }, { dedupeKey: genericTagKey(0) });
+    } catch (e) {
+      return { error: e instanceof Error ? e.message : "No se pudo iniciar la revisión" };
+    }
+  }
+  const firstTask = taskId;
+
+  after(async () => {
+    const started = Date.now();
+    try {
+      await runTaskNow(firstTask);
+      // Las vueltas siguientes que encoló la tarea, mientras alcance el tiempo.
+      while (Date.now() - started < GENERIC_RUN_BUDGET_MS - GENERIC_HOP_MS) {
+        const { data: next } = await admin.from("scheduled_tasks").select("id").eq("type", "social_generic_tag").eq("status", "pending").order("created_at").limit(1);
+        if (!next?.[0]) break;
+        await runTaskNow(next[0].id);
+      }
+    } catch (e) {
+      console.error("[captacion] sin_vacante", e);
+    }
+    revalidatePath("/captacion");
+  });
+
+  return { ok: true, message: "Revisando los mensajes iniciales en Whaapy… en un minuto actualiza la página y filtra por “Sin vacante”. Si son muchos contactos, vuelve a pulsar para seguir donde se quedó." };
 }

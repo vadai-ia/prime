@@ -20,6 +20,7 @@ import { fetchInterviewTranscript, sweepTeamsTranscripts } from "@/lib/teams/tra
 import { sendInterviewConfirmation } from "@/lib/interviews/confirmation";
 import { enqueueOnce } from "@/lib/whatsapp/system-send";
 import { processSocialContact } from "@/lib/social/leads";
+import { tagGenericContacts } from "@/lib/social/generic";
 
 const MEDIA_EXT: Record<string, string> = {
   "image/jpeg": "jpg",
@@ -299,6 +300,27 @@ export const HANDLERS = {
     },
   }),
 
+  /**
+   * Captación: pone el tag sin_vacante a los contactos que ya llegaron con un mensaje genérico. La encola
+   * el admin desde Captación. Si no termina en una vuelta, encola la siguiente (hasta MAX_GENERIC_HOPS); el cron diario corre las que queden.
+   */
+  social_generic_tag: handler({
+    label: "Captación: marcar mensajes sin vacante",
+    payload: z.object({ hop: z.number().int().min(0).default(0) }),
+    maxAttempts: 2,
+    async run({ hop }, admin) {
+      if (!whaapyEnabled()) return { ok: false, error: "Falta WHAAPY_API_KEY en el servidor", retry: false };
+      const r = await tagGenericContacts(admin, { budgetMs: 22_000 });
+      const detail = `revisados ${r.checked} · con tag ${r.tagged} · faltan ${r.pending} · fallaron ${r.failed}`;
+      if (r.checked > 0 && r.failed === r.checked) return { ok: false, error: `Whaapy rechazó todos (¿la llave tiene contacts:write?): ${detail}`, retry: false };
+      if (r.pending > 0 && hop < MAX_GENERIC_HOPS) {
+        const { error } = await admin.rpc("enqueue_task", { p_type: "social_generic_tag", p_payload: { hop: hop + 1 }, p_dedupe_key: genericTagKey(hop + 1) });
+        if (error) return { ok: false, error: `No se encoló la siguiente vuelta: ${error.message} (${detail})`, retry: true };
+      }
+      return { ok: true, detail };
+    },
+  }),
+
   /** Avisos de permanencia: cortes de 30, 90 y 180 días que vencieron (una vez al día). */
   followups_due: handler({
     label: "Avisos de permanencia",
@@ -312,6 +334,13 @@ export const HANDLERS = {
 } as const;
 
 export type TaskType = keyof typeof HANDLERS;
+
+/** Vueltas máximas de social_generic_tag (unos 25 s cada una) antes de parar. */
+const MAX_GENERIC_HOPS = 40;
+
+export function genericTagKey(hop: number): string {
+  return `social_generic_tag:${hop}`;
+}
 
 export function isTaskType(type: string): type is TaskType {
   return Object.hasOwn(HANDLERS, type);

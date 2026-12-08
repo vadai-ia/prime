@@ -184,6 +184,19 @@ export function hasTag(contact: Pick<WhaapyContact, "tags">, tag: string): boole
   return (contact.tags ?? []).some((t) => t.trim().toLowerCase() === want);
 }
 
+/** Agrega tags al contacto sin quitar los que ya tiene (PATCH con add_tags). La llave necesita contacts:write. */
+export async function addContactTags(contactId: string, tags: string[]): Promise<void> {
+  await call(`/contacts/v1/${encodeURIComponent(contactId)}`, { method: "PATCH", body: { add_tags: tags } });
+}
+
+export type WhaapyTagCount = { name: string; count: number };
+
+/** Los tags que existen en los contactos del negocio, con cuántos contactos trae cada uno. */
+export async function listContactTags(): Promise<WhaapyTagCount[]> {
+  const r = await call<{ tags?: WhaapyTagCount[] }>("/contacts/v1/tags");
+  return (r.tags ?? []).filter((t) => t.name?.trim());
+}
+
 type ContactsPage ={ contacts?: WhaapyContact[]; pagination?: { total?: number; has_more?: boolean; next_cursor?: string | null } };
 
 export type ContactSearch = {

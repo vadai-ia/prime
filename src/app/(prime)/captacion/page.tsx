@@ -9,27 +9,21 @@ import { Button } from "@/components/ui/button";
 import { Tabs } from "@/components/ui/tabs";
 import { inputClass, alertErrorClass } from "@/components/ui/form";
 import { STAGE_LABELS, type Tone } from "@/lib/labels";
-import type { Enums } from "@/lib/db/types";
 import { SimpleTable } from "../reportes/simple-table";
-import { searchContacts, whaapyEnabled, WhaapyError, type WhaapyContact } from "@/lib/integrations/whaapy";
-import { SOCIAL_TAG } from "@/lib/social/phrases";
-import { toE164Mx } from "@/lib/domain/phone";
+import { GENERIC_TAG, MESSAGE_TAG_LABELS, SOCIAL_TAG } from "@/lib/social/phrases";
+import { listContactTags, whaapyEnabled, type WhaapyTagCount } from "@/lib/integrations/whaapy";
 import { fmtDate, fmtDateTime, fmtPhone, timeAgo } from "@/lib/format";
-import { utcIsoToZoned, zonedToUtcIso } from "@/lib/domain/time";
-import { addDays } from "@/lib/email/schedule";
-import { DeletePhraseButton, PhraseForm, TabField } from "./phrase-forms";
+import { captacionQuery, loadSocialContacts, parseCaptacionFilters, todayMx, type OwnerApp } from "@/lib/queries/social-contacts";
+import { DeletePhraseButton, GenericTagButton, PhraseForm, TabField } from "./phrase-forms";
 import { contactHref } from "./filters";
+
+export const maxDuration = 60;
 
 export const metadata: Metadata = { title: "Captación redes sociales · Prime HR Innovation" };
 
 type Search = Record<string, string | string[] | undefined>;
 const one = (v: string | string[] | undefined) => (typeof v === "string" && v ? v : undefined);
-const day = (v: string | string[] | undefined) => {
-  const d = one(v);
-  return d && /^\d{4}-\d{2}-\d{2}$/.test(d) ? d : undefined;
-};
 const TABS = ["contactos", "frases"] as const;
-type Assigned = "todos" | "sin" | "con";
 
 /** Lo que hizo el reparto automático cuando no terminó en una postulación con responsable. */
 const LEAD_NOTE: Record<string, { label: string; tone: Tone }> = {
@@ -50,111 +44,88 @@ const LEAD_NOTE: Record<string, { label: string; tone: Tone }> = {
 export default async function CaptacionPage(props: { searchParams: Promise<Search> }) {
   await requireAdmin();
   const sp = await props.searchParams;
-  const q = one(sp.q)?.trim().slice(0, 100) ?? "";
-  // Rango por fecha en que empezó (días locales de México): de las 00:00 de "desde" a las 24:00 de "hasta".
-  let desde = day(sp.desde);
-  let hasta = day(sp.hasta);
-  if (desde && hasta && desde > hasta) [desde, hasta] = [hasta, desde];
-  const from = desde ? (zonedToUtcIso(desde, "00:00") ?? undefined) : undefined;
-  const to = hasta ? (zonedToUtcIso(addDays(hasta, 1), "00:00") ?? undefined) : undefined;
-  const onlyTagged = one(sp.contactos) !== "todos";
-  const assigned: Assigned = one(sp.responsable) === "sin" ? "sin" : one(sp.responsable) === "con" ? "con" : "todos";
+  const filters = parseCaptacionFilters((k) => one(sp[k]));
+  const { q, desde, hasta, from, to, tag: tagFilter, assigned } = filters;
   const tab = TABS.find((t) => t === one(sp.tab)) ?? "contactos";
-  const today = utcIsoToZoned(new Date().toISOString()).date;
+  const today = todayMx();
   const supabase = await createClient();
 
-  // --- Contactos de Whaapy
-  let contacts: WhaapyContact[] = [];
-  let total = 0;
-  let truncated = false;
-  let error: string | null = null;
-  const contactsPromise = whaapyEnabled()
-    ? searchContacts({ tag: onlyTagged ? SOCIAL_TAG : undefined, search: q || undefined, createdFrom: from, createdTo: to }).then(
-        (r) => ({ ...r, error: null as string | null }),
-        (e: unknown) => ({ contacts: [], total: 0, truncated: false, error: e instanceof WhaapyError ? e.message : "No se pudo leer Whaapy" }),
-      )
-    : Promise.resolve({ contacts: [], total: 0, truncated: false, error: "Falta WHAAPY_API_KEY en el servidor." });
-
-  const [{ data: phrases }, { data: profiles }, { data: users }, found] = await Promise.all([
+  const [{ data: phrases }, { data: profiles }, found, tags] = await Promise.all([
     supabase.from("social_phrases").select("id, phrase, profile_id, created_at").order("created_at", { ascending: false }),
     supabase.from("job_profiles").select("id, title, status, clients(name)").neq("status", "closed").order("title"),
-    supabase.from("users").select("id, full_name, email"),
-    contactsPromise,
+    loadSocialContacts(supabase, filters),
+    whaapyEnabled() ? listContactTags().catch((): WhaapyTagCount[] => []) : Promise.resolve<WhaapyTagCount[]>([]),
   ]);
-  ({ contacts, total, truncated, error } = found);
+  // El tag elegido aunque Whaapy no lo liste (p. ej. ya no lo trae nadie).
+  if (tagFilter && !tags.some((t) => t.name === tagFilter)) tags.push({ name: tagFilter, count: 0 });
+  const tagLabel = (name: string) => MESSAGE_TAG_LABELS[name] ?? name;
+  const tagHref = (name: string | undefined) => {
+    const query = captacionQuery({ ...filters, tag: name });
+    query.set("tab", "contactos");
+    return `/captacion?${query.toString()}`;
+  };
+  const { rows: shown, fetched, ownedCount, total, truncated, error } = found;
 
   const profileLabel = new Map((profiles ?? []).map((p) => [p.id, `${p.title}${p.clients?.name ? ` · ${p.clients.name}` : ""}`]));
-  const userName = new Map((users ?? []).map((u) => [u.id, u.full_name || u.email]));
-
-  // Lo que hizo el reparto automático con cada contacto, y sus postulaciones en Prime (por teléfono).
-  const ids = contacts.map((c) => c.id);
-  const phones = [...new Set(contacts.map((c) => toE164Mx(c.phone_number)).filter((p): p is string => !!p))];
-  const leadById = new Map<string, { first_message: string | null; status: string; profile_id: string | null; detail: string | null }>();
-  const byPhone = new Map<string, OwnerApp[]>();
-  const chunks = <T,>(list: T[]) => Array.from({ length: Math.ceil(list.length / 200) }, (_, i) => list.slice(i * 200, i * 200 + 200));
-  await Promise.all([
-    ...chunks(ids).map(async (part) => {
-      const { data, error } = await supabase.from("social_leads").select("whaapy_contact_id, first_message, status, profile_id, detail").in("whaapy_contact_id", part);
-      if (error) throw new Error(`No se pudo leer la captación: ${error.message}`);
-      for (const l of data ?? []) leadById.set(l.whaapy_contact_id, l);
-    }),
-    ...chunks(phones).map(async (part) => {
-      const { data, error } = await supabase
-        .from("candidates")
-        .select("phone_e164, applications!applications_candidate_id_fkey(id, stage, assigned_recruiter_id, created_at, job_profiles(title))")
-        .in("phone_e164", part);
-      // Sin la llave explícita (0034) falla; mejor un error visible que todos "Sin asignar".
-      if (error) throw new Error(`No se pudieron leer los candidatos: ${error.message}`);
-      for (const row of data ?? []) {
-        const apps = (row.applications ?? [])
-          .map((a) => ({
-            id: a.id,
-            title: a.job_profiles?.title ?? "Postulación",
-            active: a.stage !== "hired" && a.stage !== "discarded",
-            stage: a.stage,
-            recruiter: a.assigned_recruiter_id ? (userName.get(a.assigned_recruiter_id) ?? "Reclutador") : null,
-            created_at: a.created_at,
-          }))
-          .sort((x, y) => Number(y.active) - Number(x.active) || y.created_at.localeCompare(x.created_at));
-        byPhone.set(row.phone_e164, apps);
-      }
-    }),
-  ]);
-  // Faltan nombres de vacantes cerradas a las que apuntó el reparto.
-  const missingIds = [...new Set([...(phrases ?? []).map((p) => p.profile_id), ...[...leadById.values()].map((l) => l.profile_id)].filter((id): id is string => !!id && !profileLabel.has(id)))];
+  // Faltan nombres de vacantes cerradas con frase.
+  const missingIds = [...new Set((phrases ?? []).map((p) => p.profile_id).filter((id) => !profileLabel.has(id)))];
   if (missingIds.length) {
     const { data: closed } = await supabase.from("job_profiles").select("id, title, clients(name)").in("id", missingIds);
     for (const p of closed ?? []) profileLabel.set(p.id, `${p.title}${p.clients?.name ? ` · ${p.clients.name}` : ""} (cerrada)`);
   }
+  const exportQuery = captacionQuery(filters).toString();
 
-  const hasOwner = (c: WhaapyContact) => (byPhone.get(toE164Mx(c.phone_number) ?? "") ?? []).some((a) => a.active && a.recruiter);
-  const ownedCount = contacts.filter(hasOwner).length;
-  const shown = assigned === "todos" ? contacts : contacts.filter((c) => (assigned === "con" ? hasOwner(c) : !hasOwner(c)));
-
+  const linkClass = "rounded-lg border border-line bg-surface px-3 py-1.5 text-sm font-medium text-ink transition hover:bg-canvas";
   const contactsTab = (
     <div>
+      <div className="mb-3 flex flex-wrap items-center gap-1.5" aria-label="Filtrar por tag">
+        <span className="mr-1 text-xs font-medium text-ink-muted">Tag:</span>
+        {[{ name: undefined as string | undefined, label: "Todos", count: null as number | null }, ...tags.map((t) => ({ name: t.name as string | undefined, label: tagLabel(t.name), count: t.count as number | null }))].map((t) => {
+          const active = t.name === tagFilter;
+          return (
+            <Link
+              key={t.name ?? "todos"}
+              href={tagHref(t.name)}
+              title={t.name ? `Tag "${t.name}" en Whaapy` : "Todos los contactos"}
+              className={`rounded-full border px-2.5 py-1 text-xs font-medium transition ${active ? "border-forest bg-forest text-white" : "border-line bg-surface text-ink hover:bg-canvas"}`}
+            >
+              {t.label}
+              {t.count !== null && <span className={active ? "text-white/80" : "text-ink-muted"}> · {t.count}</span>}
+            </Link>
+          );
+        })}
+      </div>
+      <div className="mb-3 flex flex-wrap items-start justify-end gap-2">
+        <GenericTagButton tag={GENERIC_TAG} />
+        {!error && (
+          <>
+            <a href={`/captacion/exportar?${exportQuery}&formato=xlsx`} className={linkClass} title="Descarga los contactos con los filtros de arriba">
+              Exportar Excel (.xlsx)
+            </a>
+            <a href={`/captacion/exportar?${exportQuery}&formato=csv`} className={linkClass} title="Descarga los contactos con los filtros de arriba">
+              Exportar CSV
+            </a>
+          </>
+        )}
+      </div>
       {!error && (
         <p className="mb-3 text-sm text-ink-muted">
           {total} {total === 1 ? "contacto" : "contactos"}
-          {onlyTagged ? ` con el tag "${SOCIAL_TAG}"` : ""}
+          {tagFilter ? ` con el tag ${tagLabel(tagFilter)}` : ""}
           {from || to ? " que empezaron en ese rango" : ""}
-          {contacts.length ? ` · ${ownedCount} con responsable · ${contacts.length - ownedCount} sin asignar` : ""}
+          {fetched ? ` · ${ownedCount} con responsable · ${fetched - ownedCount} sin asignar` : ""}
         </p>
       )}
       {error ? (
         <p className={alertErrorClass}>Whaapy: {error}</p>
       ) : (
         <>
-          {truncated && <p className="mb-3 text-sm text-amber">Se muestran los {contacts.length} más recientes; usa la búsqueda o las fechas para encontrar el resto.</p>}
+          {truncated && <p className="mb-3 text-sm text-amber">Se muestran los {fetched} más recientes; usa la búsqueda o las fechas para encontrar el resto.</p>}
           <SimpleTable
             headers={["Contacto", "Empezó", "Mensaje inicial", "Vacante", "Responsable", "Último contacto", ""]}
-            rows={shown.map((c) => {
-              const phone = toE164Mx(c.phone_number);
-              const apps = phone ? (byPhone.get(phone) ?? []) : [];
-              const lead = leadById.get(c.id);
+            rows={shown.map(({ contact: c, phone, apps, lead, vacancy }) => {
               const note = lead && !apps.length ? LEAD_NOTE[lead.status] : undefined;
               const href = contactHref(c.id, sp, "contactos");
-              const vacancy = apps.length ? [...new Set(apps.filter((a) => a.active).map((a) => a.title))].join(", ") || apps[0]!.title : lead?.profile_id ? (profileLabel.get(lead.profile_id) ?? "—") : "—";
               return [
                 <div key="c" className="min-w-0">
                   <Link href={href} className="block truncate font-medium text-forest hover:underline" title="Ver su conversación de WhatsApp">
@@ -163,7 +134,7 @@ export default async function CaptacionPage(props: { searchParams: Promise<Searc
                   <p className="flex flex-wrap items-center gap-1 text-xs text-ink-muted">
                     <span className="whitespace-nowrap">{fmtPhone(phone ?? c.phone_number)}</span>
                     {(c.tags ?? []).map((t) => (
-                      <Pill key={t} tone={t.toLowerCase() === SOCIAL_TAG ? "info" : "neutral"} className="px-1.5 py-0 text-[10px]">
+                      <Pill key={t} tone={t.toLowerCase() === SOCIAL_TAG ? "info" : t.toLowerCase() === GENERIC_TAG ? "amber" : "neutral"} className="px-1.5 py-0 text-[10px]">
                         {t}
                       </Pill>
                     ))}
@@ -176,7 +147,7 @@ export default async function CaptacionPage(props: { searchParams: Promise<Searc
                   {lead?.first_message ?? "—"}
                 </p>,
                 <div key="v" className="text-sm">
-                  {vacancy}
+                  {vacancy ?? "—"}
                   {note && (
                     <div className="mt-0.5" title={lead?.detail ?? undefined}>
                       <Pill tone={note.tone}>{note.label}</Pill>
@@ -202,7 +173,7 @@ export default async function CaptacionPage(props: { searchParams: Promise<Searc
                 </Link>,
               ];
             })}
-            empty={q || from || to || assigned !== "todos" ? "Ningún contacto coincide con los filtros" : `Ningún contacto con el tag "${SOCIAL_TAG}"`}
+            empty={q || from || to || assigned !== "todos" ? "Ningún contacto coincide con los filtros" : `Ningún contacto con el tag ${tagLabel(tagFilter ?? SOCIAL_TAG)}`}
           />
         </>
       )}
@@ -231,7 +202,7 @@ export default async function CaptacionPage(props: { searchParams: Promise<Searc
     </div>
   );
 
-  const filtered = desde || hasta || q || !onlyTagged || assigned !== "todos";
+  const filtered = desde || hasta || q || tagFilter !== SOCIAL_TAG || assigned !== "todos";
 
   return (
     <div>
@@ -251,9 +222,14 @@ export default async function CaptacionPage(props: { searchParams: Promise<Searc
         </label>
         <label className="text-xs font-medium text-ink-muted">
           Contactos
-          <select name="contactos" defaultValue={onlyTagged ? "fb" : "todos"} className={`${inputClass} w-40`}>
-            <option value="fb">Solo tag &ldquo;{SOCIAL_TAG}&rdquo;</option>
+          <select name="contactos" defaultValue={tagFilter ?? "todos"} className={`${inputClass} w-72`}>
             <option value="todos">Todos</option>
+            {!tags.some((t) => t.name === SOCIAL_TAG) && <option value={SOCIAL_TAG}>{tagLabel(SOCIAL_TAG)}</option>}
+            {tags.map((t) => (
+              <option key={t.name} value={t.name}>
+                {tagLabel(t.name)} · {t.count}
+              </option>
+            ))}
           </select>
         </label>
         <label className="text-xs font-medium text-ink-muted">
@@ -287,7 +263,6 @@ export default async function CaptacionPage(props: { searchParams: Promise<Searc
   );
 }
 
-type OwnerApp = { id: string; title: string; active: boolean; stage: Enums<"application_stage">; recruiter: string | null; created_at: string };
 
 /**
  * Responsable de cada postulación del contacto (las en proceso primero). Con una sola vacante basta el

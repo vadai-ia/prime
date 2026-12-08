@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState, useEffect, useRef } from "react";
-import { createSocialPhrase, deleteSocialPhrase } from "@/actions/social";
+import { createSocialPhrase, deleteSocialPhrase, startGenericTagging } from "@/actions/social";
 import { Button } from "@/components/ui/button";
 import { inputClass, labelClass } from "@/components/ui/form";
 
@@ -78,4 +78,22 @@ export function TabField({ fallback }: { fallback: string }) {
     return () => form.removeEventListener("submit", sync, { capture: true });
   }, [fallback]);
   return <input ref={ref} type="hidden" name="tab" defaultValue={fallback} />;
+}
+
+/** Revisa en Whaapy el mensaje inicial de los contactos que ya llegaron y marca los genéricos con sin_vacante. */
+export function GenericTagButton({ tag }: { tag: string }) {
+  const [state, action, pending] = useActionState(startGenericTagging, undefined);
+  return (
+    <form action={action} className="inline-flex flex-col items-end gap-1">
+      <button
+        type="submit"
+        disabled={pending}
+        title={`Lee el primer mensaje de cada contacto en Whaapy y pone el tag "${tag}" a los que llegaron con un mensaje genérico, sin vacante`}
+        className="rounded-lg border border-line bg-surface px-3 py-1.5 text-sm font-medium text-ink transition hover:bg-canvas disabled:opacity-60"
+      >
+        {pending ? "Iniciando…" : `Marcar los que llegaron sin vacante`}
+      </button>
+      {(state?.error || state?.message) && <span className={`max-w-sm text-right text-xs ${state.error ? "text-danger" : "text-forest"}`}>{state.error ?? state.message}</span>}
+    </form>
+  );
 }

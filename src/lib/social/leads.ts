@@ -2,8 +2,8 @@ import "server-only";
 import type { createAdminClient } from "@/lib/supabase/admin";
 import type { TablesInsert } from "@/lib/db/types";
 import { toE164Mx } from "@/lib/domain/phone";
-import { getContact, hasTag, listMessages } from "@/lib/integrations/whaapy";
-import { matchPhrase, SOCIAL_TAG } from "./phrases";
+import { addContactTags, getContact, hasTag, listMessages } from "@/lib/integrations/whaapy";
+import { GENERIC_TAG, isGenericMessage, matchPhrase, SOCIAL_TAG } from "./phrases";
 
 // Captación por redes sociales (migración 0038, plan §2.3). Lo corre la tarea social_lead de la cola,
 // que encola el webhook de Whaapy al llegar contact.created. Con service role: aquí no hay sesión.
@@ -35,7 +35,7 @@ async function save(admin: Admin, lead: Lead): Promise<void> {
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** Los primeros mensajes que mandó el contacto, del más viejo al más nuevo. */
-async function firstInbound(conversationIds: string[]): Promise<string[]> {
+export async function firstInbound(conversationIds: string[]): Promise<string[]> {
   const texts: { at: string; content: string }[] = [];
   for (const id of conversationIds.slice(0, 3)) {
     const { messages } = await listMessages(id, { limit: 100 });
@@ -83,7 +83,15 @@ export async function processSocialContact(admin: Admin, contactId: string, opts
   }
   const withMessage = { ...base, first_message: messages[0]?.slice(0, 1000) ?? null };
   if (!rule) {
-    await save(admin, { ...withMessage, status: "no_match", detail: messages.length ? "Ninguna frase coincide con sus primeros mensajes" : "Todavía no hay mensajes suyos" });
+    // Mensaje genérico del anuncio ("Quiero más información"): se marca en Whaapy para que la IA pregunte
+    // Retención o Ventas. Si el tag falla, la captación sigue igual.
+    let generic = false;
+    if (messages.some(isGenericMessage)) {
+      generic = true;
+      if (!hasTag(contact, GENERIC_TAG)) await addContactTags(contactId, [GENERIC_TAG]).catch((e) => console.error("[captacion] tag sin_vacante", contactId, e));
+    }
+    const detail = !messages.length ? "Todavía no hay mensajes suyos" : generic ? "Mensaje genérico: no dice la vacante" : "Ninguna frase coincide con sus primeros mensajes";
+    await save(admin, { ...withMessage, status: "no_match", detail });
     return { status: "no_match", detail: "Ninguna frase coincide" };
   }
   const matched = { ...withMessage, phrase_id: rule.id, profile_id: rule.profile_id };
