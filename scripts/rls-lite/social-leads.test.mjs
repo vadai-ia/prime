@@ -62,5 +62,25 @@ check("entre empatados se sortea", seen.has(A.id) && seen.has(B.id), [...seen].j
 const [none] = await svc(`select public.pick_social_recruiter($1) as id`, [PY]);
 check("vacante sin reclutadores: nadie", none.id === null);
 
+// --- tags de vacante (0039): solo admin
+const [tg] = await as(db, admin, () =>
+  q(`insert into public.social_tags (tag, tag_normalized, profile_id, created_by) values ('ventas telasist', 'ventas telasist', $1, $2) returning id`, [PX, admin.id]),
+);
+check("el admin asocia un tag a una vacante", !!tg?.id);
+const dupTag = await as(db, admin, () => errorOf(() => q(`insert into public.social_tags (tag, tag_normalized, profile_id) values ('Ventas Telasist', 'ventas telasist', $1)`, [PY])));
+check("el mismo tag no se asocia a dos vacantes", !!dupTag, dupTag ?? "sin error");
+check("el reclutador no ve los tags", (await as(db, A, () => q(`select id from public.social_tags`))).length === 0);
+const recTag = await as(db, A, () => errorOf(() => q(`insert into public.social_tags (tag, tag_normalized, profile_id) values ('retencion telasist', 'retencion telasist', $1)`, [PY])));
+check("ni los crea", !!recTag, recTag ?? "sin error");
+await svc(`update public.social_leads set tag_id = $1 where whaapy_contact_id = 'c-1'`, [tg.id]);
+check("la captación guarda con qué tag entró", (await svc(`select tag_id from public.social_leads where whaapy_contact_id = 'c-1'`))[0].tag_id === tg.id);
+
+// --- el servidor pone responsable a una postulación que no lo tenía (reparto por tag)
+const [c4] = await svc(`insert into public.candidates (full_name, phone_e164) values ('Cuatro', '+525500000014') returning id`);
+const [app4] = await svc(`insert into public.applications (candidate_id, profile_id) values ($1, $2) returning id, assigned_recruiter_id`, [c4.id, PX]);
+check("entra sin responsable", app4.assigned_recruiter_id === null);
+await svc(`update public.applications set assigned_recruiter_id = $1 where id = $2 and assigned_recruiter_id is null`, [A.id, app4.id]);
+check("el servidor le pone responsable", (await svc(`select assigned_recruiter_id from public.applications where id = $1`, [app4.id]))[0].assigned_recruiter_id === A.id);
+
 console.log(failed() === 0 ? "\nTodas las verificaciones pasaron." : `\n${failed()} verificaciones fallaron.`);
 process.exit(failed() === 0 ? 0 : 1);

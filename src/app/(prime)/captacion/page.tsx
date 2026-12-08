@@ -14,7 +14,7 @@ import { GENERIC_TAG, MESSAGE_TAG_LABELS, SOCIAL_TAG } from "@/lib/social/phrase
 import { listContactTags, whaapyEnabled, type WhaapyTagCount } from "@/lib/integrations/whaapy";
 import { fmtDate, fmtDateTime, fmtPhone, timeAgo } from "@/lib/format";
 import { captacionQuery, loadSocialContacts, parseCaptacionFilters, todayMx, type OwnerApp } from "@/lib/queries/social-contacts";
-import { DeletePhraseButton, GenericTagButton, PhraseForm, TabField } from "./phrase-forms";
+import { DeletePhraseButton, DeleteTagButton, GenericTagButton, PhraseForm, TabField, TagAssignButton, TagForm } from "./phrase-forms";
 import { contactHref } from "./filters";
 
 export const maxDuration = 60;
@@ -39,7 +39,7 @@ const LEAD_NOTE: Record<string, { label: string; tone: Tone }> = {
  * - Contactos: los de Whaapy (API, por fecha en que empezaron), con lo que hizo el reparto automático
  *   (social_leads: mensaje inicial, vacante detectada) y su responsable en Prime, buscado por teléfono.
  *   En Whaapy nadie tiene agente asignado (revisado el 7 dic): el responsable solo existe en Prime.
- * - Frases: qué frase del mensaje inicial manda a qué vacante.
+ * - Frases/Tags: qué frase del mensaje inicial y qué tag de Whaapy mandan a qué vacante.
  */
 export default async function CaptacionPage(props: { searchParams: Promise<Search> }) {
   await requireAdmin();
@@ -50,8 +50,9 @@ export default async function CaptacionPage(props: { searchParams: Promise<Searc
   const today = todayMx();
   const supabase = await createClient();
 
-  const [{ data: phrases }, { data: profiles }, found, tags] = await Promise.all([
+  const [{ data: phrases }, { data: tagRules }, { data: profiles }, found, tags] = await Promise.all([
     supabase.from("social_phrases").select("id, phrase, profile_id, created_at").order("created_at", { ascending: false }),
+    supabase.from("social_tags").select("id, tag, profile_id, created_at").order("created_at", { ascending: false }),
     supabase.from("job_profiles").select("id, title, status, clients(name)").neq("status", "closed").order("title"),
     loadSocialContacts(supabase, filters),
     whaapyEnabled() ? listContactTags().catch((): WhaapyTagCount[] => []) : Promise.resolve<WhaapyTagCount[]>([]),
@@ -68,7 +69,7 @@ export default async function CaptacionPage(props: { searchParams: Promise<Searc
 
   const profileLabel = new Map((profiles ?? []).map((p) => [p.id, `${p.title}${p.clients?.name ? ` · ${p.clients.name}` : ""}`]));
   // Faltan nombres de vacantes cerradas con frase.
-  const missingIds = [...new Set((phrases ?? []).map((p) => p.profile_id).filter((id) => !profileLabel.has(id)))];
+  const missingIds = [...new Set([...(phrases ?? []), ...(tagRules ?? [])].map((p) => p.profile_id).filter((id) => !profileLabel.has(id)))];
   if (missingIds.length) {
     const { data: closed } = await supabase.from("job_profiles").select("id, title, clients(name)").in("id", missingIds);
     for (const p of closed ?? []) profileLabel.set(p.id, `${p.title}${p.clients?.name ? ` · ${p.clients.name}` : ""} (cerrada)`);
@@ -96,6 +97,7 @@ export default async function CaptacionPage(props: { searchParams: Promise<Searc
         })}
       </div>
       <div className="mb-3 flex flex-wrap items-start justify-end gap-2">
+        <TagAssignButton />
         <GenericTagButton tag={GENERIC_TAG} />
         {!error && (
           <>
@@ -180,9 +182,10 @@ export default async function CaptacionPage(props: { searchParams: Promise<Searc
     </div>
   );
 
-  // --- Frases
-  const phrasesTab = (
-    <div className="space-y-4">
+  // --- Frases/Tags: primero frases, luego tags
+  const phrasesSection = (
+    <section className="space-y-4">
+      <h2 className="text-lg font-medium text-ink">Frases</h2>
       <p className="text-sm text-ink-muted">
         Cuando escribe por primera vez un contacto con el tag <strong>{SOCIAL_TAG}</strong>, Prime busca estas frases en sus primeros mensajes. Si encuentra una, lo da de alta en esa vacante y le asigna
         responsable entre quienes la trabajan: al que tenga menos postulantes en proceso, y entre empatados al azar. No importan mayúsculas, acentos ni signos. Si caben dos frases, gana la más larga.
@@ -199,6 +202,44 @@ export default async function CaptacionPage(props: { searchParams: Promise<Searc
         ])}
         empty="Todavía no hay frases asociadas"
       />
+    </section>
+  );
+
+  // --- Tags
+  const taggedRules = new Set((tagRules ?? []).map((t) => t.tag.trim().toLowerCase()));
+  const tagsSection = (
+    <section className="space-y-4">
+      <h2 className="text-lg font-medium text-ink">Tags</h2>
+      <p className="text-sm text-ink-muted">
+        Cuando la IA de Whaapy le pone a un contacto uno de estos tags (ej. <strong>ventas telasist</strong>, al contestar qué vacante le interesa), Prime lo da de alta en esa vacante y le asigna
+        responsable entre quienes la trabajan, aunque no traiga <strong>{SOCIAL_TAG}</strong>. Si un contacto trae tag y frase de vacantes distintas, gana el tag. A quien ya tiene reclutador en Prime no se le toca; si ya estaba en
+        la vacante sin reclutador, se le asigna. Para los que ya traen el tag, pulsa &ldquo;Asignar los que ya traen tag de vacante&rdquo; (también corre solo cada mañana).
+      </p>
+      <TagForm
+        profiles={(profiles ?? []).map((p) => ({ id: p.id, label: profileLabel.get(p.id) ?? p.title }))}
+        tags={tags.filter((t) => t.name !== SOCIAL_TAG && t.name !== GENERIC_TAG && !t.name.startsWith("msg_") && !taggedRules.has(t.name.trim().toLowerCase()))}
+      />
+      <div className="flex justify-end">
+        <TagAssignButton />
+      </div>
+      <SimpleTable
+        headers={["Tag", "Vacante", "Desde", ""]}
+        align={["left", "left", "left", "right"]}
+        rows={(tagRules ?? []).map((t) => [
+          <span key="t" className="font-medium">{t.tag}</span>,
+          profileLabel.get(t.profile_id) ?? "—",
+          fmtDate(t.created_at, { year: "numeric" }),
+          <DeleteTagButton key="d" id={t.id} tag={t.tag} />,
+        ])}
+        empty="Todavía no hay tags asociados"
+      />
+    </section>
+  );
+
+  const rulesTab = (
+    <div className="space-y-8">
+      {phrasesSection}
+      {tagsSection}
     </div>
   );
 
@@ -256,7 +297,7 @@ export default async function CaptacionPage(props: { searchParams: Promise<Searc
         syncParam="tab"
         items={[
           { key: "contactos", label: "Contactos", badge: error ? undefined : total, content: contactsTab },
-          { key: "frases", label: "Frases → vacante", badge: (phrases ?? []).length, content: phrasesTab },
+          { key: "frases", label: "Frases/Tags", badge: (phrases ?? []).length + (tagRules ?? []).length, content: rulesTab },
         ]}
       />
     </div>

@@ -45,9 +45,10 @@ Todo se puede hacer en una sola sesión. Pasos detallados en `microsoft365-pasos
 - [ ] **Captación redes sociales (7 dic, plan §12.32), sin aplicar en producción.** En este orden:
   1. ✅ `supabase/manual/25_captacion_redes_sociales.sql` corrido el 7 dic (5 filas en ok). Falta desplegar el código.
   2. ✅ El webhook de Whaapy ya manda `message.received` (el disparador real; `contact.created` está suscrito pero Whaapy no lo entrega).
-  3. Que el texto prellenado de cada anuncio diga la vacante, y en Captación → "Frases → vacante" asociar ese texto (o un pedazo, ej. "vacante Retención") a su vacante.
+  3. Que el texto prellenado de cada anuncio diga la vacante, y en Captación → "Frases/Tags" (sección Frases) asociar ese texto (o un pedazo, ej. "vacante Retención") a su vacante.
   4. Revisar que las vacantes tengan reclutadores asignados; si no, el contacto entra sin responsable.
   5. Probar con un teléfono propio: escribir con la frase, que la automatización ponga `fb` y ver el resultado en Captación → Registro.
+- [ ] **Captación por tag de vacante (8 dic, 0039).** Correr `supabase/manual/26_captacion_tags.sql` (3 filas en ok) **antes** de desplegar; desplegar; en Captación → "Frases/Tags" (sección Tags) asociar `ventas telasist` → Ejecutivo Telefónico de Ventas y `retencion telasist` → Ejecutivo Telefónico de Retención (TELASIST); pulsar "Asignar los que ya traen tag de vacante". A quien ya tiene reclutador no lo toca.
 - [ ] **Probar en producción lo del 27 nov:**
   - sugeridos ("Correlacionar candidatos de otra vacante")
   - WhatsApp `confirmacion_entrevista_utility` y correo al agendar, con un teléfono propio

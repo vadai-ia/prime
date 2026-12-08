@@ -2135,6 +2135,7 @@ export type Database = {
           phrase_id: string | null
           profile_id: string | null
           status: string
+          tag_id: string | null
           updated_at: string
           whaapy_contact_id: string
         }
@@ -2148,6 +2149,7 @@ export type Database = {
           phrase_id?: string | null
           profile_id?: string | null
           status: string
+          tag_id?: string | null
           updated_at?: string
           whaapy_contact_id: string
         }
@@ -2161,10 +2163,18 @@ export type Database = {
           phrase_id?: string | null
           profile_id?: string | null
           status?: string
+          tag_id?: string | null
           updated_at?: string
           whaapy_contact_id?: string
         }
         Relationships: [
+          {
+            foreignKeyName: "social_leads_tag_id_fkey"
+            columns: ["tag_id"]
+            isOneToOne: false
+            referencedRelation: "social_tags"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "social_leads_application_id_fkey"
             columns: ["application_id"]
@@ -2226,6 +2236,51 @@ export type Database = {
           },
           {
             foreignKeyName: "social_phrases_profile_id_fkey"
+            columns: ["profile_id"]
+            isOneToOne: false
+            referencedRelation: "job_profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      social_tags: {
+        Row: {
+          created_at: string
+          created_by: string | null
+          id: string
+          profile_id: string
+          tag: string
+          tag_normalized: string
+          updated_at: string
+        }
+        Insert: {
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          profile_id: string
+          tag: string
+          tag_normalized: string
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          profile_id?: string
+          tag?: string
+          tag_normalized?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "social_tags_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "users"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "social_tags_profile_id_fkey"
             columns: ["profile_id"]
             isOneToOne: false
             referencedRelation: "job_profiles"

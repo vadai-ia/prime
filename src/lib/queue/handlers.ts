@@ -21,6 +21,7 @@ import { sendInterviewConfirmation } from "@/lib/interviews/confirmation";
 import { enqueueOnce } from "@/lib/whatsapp/system-send";
 import { processSocialContact } from "@/lib/social/leads";
 import { tagGenericContacts } from "@/lib/social/generic";
+import { assignTaggedContacts } from "@/lib/social/tagged";
 
 const MEDIA_EXT: Record<string, string> = {
   "image/jpeg": "jpg",
@@ -321,6 +322,27 @@ export const HANDLERS = {
     },
   }),
 
+  /**
+   * Captación: pasa por el reparto a los contactos que ya traen un tag de vacante ("ventas telasist") y
+   * siguen sin postulación. La encola el admin desde Captación y el cron una vez al día. Si no termina en
+   * una vuelta, encola la siguiente (hasta MAX_TAG_ASSIGN_HOPS).
+   */
+  social_tag_assign: handler({
+    label: "Captación: asignar por tag de vacante",
+    payload: z.object({ hop: z.number().int().min(0).default(0) }).passthrough(),
+    maxAttempts: 2,
+    async run({ hop }, admin) {
+      if (!whaapyEnabled()) return { ok: false, error: "Falta WHAAPY_API_KEY en el servidor", retry: false };
+      const r = await assignTaggedContacts(admin, { budgetMs: 22_000 });
+      const detail = `revisados ${r.checked} · asignados ${r.assigned} · faltan ${r.pending} · fallaron ${r.failed}`;
+      if (r.pending > 0 && hop < MAX_TAG_ASSIGN_HOPS) {
+        const { error } = await admin.rpc("enqueue_task", { p_type: "social_tag_assign", p_payload: { hop: hop + 1 }, p_dedupe_key: tagAssignKey(hop + 1) });
+        if (error) return { ok: false, error: `No se encoló la siguiente vuelta: ${error.message} (${detail})`, retry: true };
+      }
+      return { ok: true, detail };
+    },
+  }),
+
   /** Avisos de permanencia: cortes de 30, 90 y 180 días que vencieron (una vez al día). */
   followups_due: handler({
     label: "Avisos de permanencia",
@@ -337,6 +359,13 @@ export type TaskType = keyof typeof HANDLERS;
 
 /** Vueltas máximas de social_generic_tag (unos 25 s cada una) antes de parar. */
 const MAX_GENERIC_HOPS = 40;
+
+/** Vueltas máximas de social_tag_assign antes de parar. */
+const MAX_TAG_ASSIGN_HOPS = 20;
+
+export function tagAssignKey(hop: number): string {
+  return `social_tag_assign:${hop}`;
+}
 
 export function genericTagKey(hop: number): string {
   return `social_generic_tag:${hop}`;

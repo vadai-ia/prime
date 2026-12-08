@@ -1040,6 +1040,50 @@ from checks
 order by orden;
 """
 
+
+HEAD_26 = """-- Prime HR · migración 0039 para pegar en el SQL Editor (después de 25_*.sql).
+-- Captación: tags de Whaapy asociados a una vacante (social_tags). El contacto con un tag asociado
+-- ("ventas telasist", "retencion telasist") entra al reparto automático aunque no traiga "fb".
+-- Solo admin.
+--
+-- Correr ANTES de desplegar el código nuevo: Captación ya lee social_tags.
+-- SE PUEDE CORRER MÁS DE UNA VEZ y no toca datos. Al final sale un checklist: debe decir "ok".
+--
+-- Generado por scripts/build-manual.py a partir de supabase/migrations/0039.
+
+begin;
+
+"""
+
+TAIL_26 = """
+create schema if not exists supabase_migrations;
+create table if not exists supabase_migrations.schema_migrations (version text not null primary key, statements text[], name text);
+insert into supabase_migrations.schema_migrations (version, name) values
+  ('0039', 'social_tags')
+on conflict (version) do nothing;
+
+commit;
+
+-- ---------------------------------------------------------------------------
+-- Checklist: todas las filas deben decir "ok". Si alguna dice FALTA, mándame la tabla.
+-- ---------------------------------------------------------------------------
+with
+  checks (orden, objeto, ok) as (
+    values
+      (1, 'tabla social_tags con RLS',
+          exists (select 1 from pg_class c join pg_namespace n on n.oid = c.relnamespace
+                  where n.nspname = 'public' and c.relname = 'social_tags' and c.relrowsecurity)),
+      (2, 'tags solo para admin',
+          exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'social_tags' and policyname = 'social_tags_all_admin')
+          and (select count(*) from pg_policies where schemaname = 'public' and tablename = 'social_tags') = 1),
+      (3, 'social_leads.tag_id',
+          exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'social_leads' and column_name = 'tag_id'))
+  )
+select orden, objeto, case when ok then 'ok' else 'FALTA' end as estado
+from checks
+order by orden;
+"""
+
 TARGETS = [
     {
         "out": "04_asignacion_reclutadores_y_alcance.sql",
@@ -1196,6 +1240,13 @@ TARGETS = [
         "head": HEAD_25,
         "tail": TAIL_25,
         "expected": {"table": 2, "index": 2, "trigger": 2, "policy": 2},
+    },
+    {
+        "out": "26_captacion_tags.sql",
+        "migrations": ["0039_social_tags.sql"],
+        "head": HEAD_26,
+        "tail": TAIL_26,
+        "expected": {"table": 1, "index": 1, "trigger": 1, "policy": 1, "column": 1},
     },
 ]
 

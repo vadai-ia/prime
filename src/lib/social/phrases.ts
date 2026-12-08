@@ -52,6 +52,20 @@ export function normalizePhrase(text: string): string {
 
 export type PhraseRule = { id: string; phrase_normalized: string; profile_id: string };
 
+export type TagRule = { id: string; tag_normalized: string; profile_id: string };
+
+/**
+ * Los tags de vacante (social_tags, 0039) que trae el contacto: la IA de Whaapy le pone "ventas telasist"
+ * o "retencion telasist" a quien contesta cuál le interesa. Se compara el tag completo, sin acentos,
+ * mayúsculas ni signos. Uno por vacante; si apuntan a dos vacantes distintas, el reparto no decide.
+ */
+export function matchTags<T extends TagRule>(tags: readonly string[], rules: readonly T[]): T[] {
+  const has = new Set(tags.map((t) => normalizePhrase(t)).filter(Boolean));
+  const byProfile = new Map<string, T>();
+  for (const r of rules) if (has.has(r.tag_normalized) && !byProfile.has(r.profile_id)) byProfile.set(r.profile_id, r);
+  return [...byProfile.values()];
+}
+
 /**
  * La frase que aparece completa dentro del mensaje. Si caben varias gana la más larga (la más
  * específica): "vacante ventas en frio" antes que "vacante ventas".

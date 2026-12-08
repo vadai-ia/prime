@@ -7,9 +7,9 @@ import { assertAdmin, UnauthorizedError } from "@/lib/dal";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { enqueue, runTaskNow } from "@/lib/queue/run";
-import { genericTagKey } from "@/lib/queue/handlers";
+import { genericTagKey, tagAssignKey } from "@/lib/queue/handlers";
 import { MOCK_CORE, MOCK_WRITE_ERROR } from "@/lib/mock";
-import { normalizePhrase, SOCIAL_TAG } from "@/lib/social/phrases";
+import { GENERIC_TAG, normalizePhrase, SOCIAL_TAG } from "@/lib/social/phrases";
 import { getContact, hasTag, WhaapyError, whaapyEnabled } from "@/lib/integrations/whaapy";
 import { createCandidateFromBulk } from "./candidates";
 
@@ -57,6 +57,55 @@ export async function deleteSocialPhrase(_prev: SocialPhraseState, formData: For
   if (!id.success) return { error: "Frase no válida" };
   const supabase = await createClient();
   const { error } = await supabase.from("social_phrases").delete().eq("id", id.data);
+  if (error) return { error: error.message };
+
+  revalidatePath("/captacion");
+  return { ok: true };
+}
+
+const tagSchema = z.object({
+  tag: z.string().trim().min(1, "Elige el tag").max(100, "Máximo 100 caracteres"),
+  profile_id: z.string().uuid("Elige la vacante"),
+});
+
+/** Captación (0039): asociar un tag de Whaapy a una vacante. Solo admin (RLS lo hace cumplir). */
+export async function createSocialTag(_prev: SocialPhraseState, formData: FormData): Promise<SocialPhraseState> {
+  let session;
+  try {
+    session = await assertAdmin();
+  } catch (e) {
+    return { error: e instanceof UnauthorizedError ? e.message : "No autorizado" };
+  }
+  if (MOCK_CORE) return { error: MOCK_WRITE_ERROR };
+
+  const parsed = tagSchema.safeParse({ tag: formData.get("tag"), profile_id: formData.get("profile_id") });
+  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Datos no válidos" };
+  const normalized = normalizePhrase(parsed.data.tag);
+  if (!normalized) return { error: "El tag necesita letras o números" };
+  if (normalized === normalizePhrase(SOCIAL_TAG) || normalized === normalizePhrase(GENERIC_TAG)) return { error: `"${parsed.data.tag}" no dice la vacante: elige un tag de vacante` };
+
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from("social_tags")
+    .insert({ tag: parsed.data.tag, tag_normalized: normalized, profile_id: parsed.data.profile_id, created_by: session.userId });
+  if (error) return { error: error.code === "23505" ? "Ese tag ya está asociado a una vacante." : error.message };
+
+  revalidatePath("/captacion");
+  return { ok: true, message: "Tag asociado. Para los que ya lo traen, pulsa “Asignar los que ya traen tag de vacante”." };
+}
+
+export async function deleteSocialTag(_prev: SocialPhraseState, formData: FormData): Promise<SocialPhraseState> {
+  try {
+    await assertAdmin();
+  } catch (e) {
+    return { error: e instanceof UnauthorizedError ? e.message : "No autorizado" };
+  }
+  if (MOCK_CORE) return { error: MOCK_WRITE_ERROR };
+
+  const id = z.string().uuid().safeParse(formData.get("id"));
+  if (!id.success) return { error: "Tag no válido" };
+  const supabase = await createClient();
+  const { error } = await supabase.from("social_tags").delete().eq("id", id.data);
   if (error) return { error: error.message };
 
   revalidatePath("/captacion");
@@ -171,4 +220,50 @@ export async function startGenericTagging(): Promise<GenericTagState> {
   });
 
   return { ok: true, message: "Revisando los mensajes iniciales en Whaapy… en un minuto actualiza la página y filtra por “Sin vacante”. Si son muchos contactos, vuelve a pulsar para seguir donde se quedó." };
+}
+
+/**
+ * Captación: da de alta en su vacante, con responsable, a los contactos que ya traen un tag asociado a una
+ * vacante ("ventas telasist", "retencion telasist") y siguen sin reclutador (tarea social_tag_assign). Corre ya;
+ * lo que falte lo terminan las vueltas siguientes o el cron. Solo admin.
+ */
+export async function startTagAssign(): Promise<GenericTagState> {
+  try {
+    await assertAdmin();
+  } catch (e) {
+    return { error: e instanceof UnauthorizedError ? e.message : "No autorizado" };
+  }
+  if (MOCK_CORE) return { error: MOCK_WRITE_ERROR };
+  if (!whaapyEnabled()) return { error: "Falta WHAAPY_API_KEY en el servidor." };
+
+  const admin = createAdminClient();
+  const { data: open } = await admin.from("scheduled_tasks").select("id, status").eq("type", "social_tag_assign").in("status", ["pending", "running"]).order("created_at");
+  if (open?.some((t) => t.status === "running")) return { ok: true, message: "Ya se está revisando. Actualiza la página en un minuto." };
+
+  let taskId = open?.[0]?.id;
+  if (!taskId) {
+    try {
+      taskId = await enqueue("social_tag_assign", { hop: 0 }, { dedupeKey: tagAssignKey(0) });
+    } catch (e) {
+      return { error: e instanceof Error ? e.message : "No se pudo iniciar la revisión" };
+    }
+  }
+  const firstTask = taskId;
+
+  after(async () => {
+    const started = Date.now();
+    try {
+      await runTaskNow(firstTask);
+      while (Date.now() - started < GENERIC_RUN_BUDGET_MS - GENERIC_HOP_MS) {
+        const { data: next } = await admin.from("scheduled_tasks").select("id").eq("type", "social_tag_assign").eq("status", "pending").order("created_at").limit(1);
+        if (!next?.[0]) break;
+        await runTaskNow(next[0].id);
+      }
+    } catch (e) {
+      console.error("[captacion] tag de vacante", e);
+    }
+    revalidatePath("/captacion");
+  });
+
+  return { ok: true, message: "Asignando a los contactos con tag de vacante… en un minuto actualiza la página. Si son muchos, vuelve a pulsar para seguir donde se quedó." };
 }

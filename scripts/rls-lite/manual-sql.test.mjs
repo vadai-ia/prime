@@ -433,5 +433,24 @@ if (OLD && existsSync(OLD)) {
   check("V · no borra frases", kept.rows[0].n === 1, JSON.stringify(kept.rows));
 }
 
+// --- W. 26 (captación por tag): sobre la base con todo lo anterior, dos veces, sin tocar datos
+{
+  const db = await boot({ upTo: "0038" });
+  const MANUAL_26 = readFileSync(new URL("../../supabase/manual/26_captacion_tags.sql", import.meta.url), "utf8");
+  await db.exec(`
+    insert into public.clients (id, name) values ('a0000000-0000-4000-8000-000000000001', 'Telasist');
+    insert into public.job_profiles (id, client_id, title, status) values ('${PX}', 'a0000000-0000-4000-8000-000000000001', 'Ventas', 'active');
+    insert into public.social_leads (whaapy_contact_id, status) values ('c-1', 'no_tag');
+  `);
+  const first = await runManual(db, MANUAL_26);
+  check("W · 26: checklist completo", allOk(first, 3), missing(first));
+  await db.exec(`insert into public.social_tags (tag, tag_normalized, profile_id) values ('ventas telasist', 'ventas telasist', '${PX}')`);
+  const again = await errorOf(() => runManual(db, MANUAL_26));
+  check("W · 26 por segunda vez no falla", !again, again ?? "");
+  check("W · 26 por segunda vez sigue completo", allOk(await runManual(db, MANUAL_26), 3));
+  const kept = await db.query(`select (select count(*)::int from public.social_tags) as tags, (select count(*)::int from public.social_leads) as leads`);
+  check("W · no borra tags ni captación", kept.rows[0].tags === 1 && kept.rows[0].leads === 1, JSON.stringify(kept.rows));
+}
+
 console.log(failed() === 0 ? "\nTodas las verificaciones pasaron." : `\n${failed()} verificaciones fallaron.`);
 process.exit(failed() === 0 ? 0 : 1);

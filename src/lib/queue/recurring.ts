@@ -21,6 +21,8 @@ export const RECURRING: Recurring[] = [
   { type: "report_daily_internal", dailyAt: "08:00" },
   { type: "report_daily_client", dailyAt: "08:00" },
   { type: "report_weekly_client", dailyAt: "08:00" },
+  // Captación: quien recibió su tag de vacante después de su último mensaje.
+  { type: "social_tag_assign", dailyAt: "08:00" },
 ];
 
 /** Fecha y hora en la zona de la app: { date: "2026-10-20", time: "08:05" }. */
