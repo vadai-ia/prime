@@ -10,6 +10,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { MOCK_PIPELINE as MOCK, MOCK_WRITE_ERROR } from "@/lib/mock";
 import { extractCv } from "@/lib/cv/extract";
+import { imageToPdf, isCvImage } from "@/lib/cv/image-pdf";
 import { aiEnabled } from "@/lib/ai/client";
 import { extractCvContact } from "@/lib/ai/tasks/extract-cv";
 import { relinkAiRuns } from "@/lib/ai/run";
@@ -103,6 +104,17 @@ async function attachCv(uploadPath: string, candidateId: string): Promise<{ cv_f
   const finalPath = `${candidateId}/cv/${randomUUID()}.pdf`;
   const { error } = await storage.move(uploadPath, finalPath);
   return { cv_file_path: error ? uploadPath : finalPath, cv_text: cvText };
+}
+
+/** Con CV nuevo se vuelve a calificar la postulación (si la vacante no tiene pesos, la tarea lo dice). */
+async function rescoreCv(applicationId: string) {
+  if (!aiEnabled()) return;
+  try {
+    const taskId = await enqueue("cv_score", { application_id: applicationId }, { dedupeKey: `cv_score:${applicationId}` });
+    after(() => runTaskNow(taskId).then(() => undefined, (e) => console.error("cv_score", applicationId, e)));
+  } catch (e) {
+    console.error("cv_score", applicationId, e);
+  }
 }
 
 /** Borra un CV de Storage. Si falla solo queda el archivo huérfano; no detiene nada. */
@@ -420,21 +432,86 @@ export async function updateCandidate(_prev: CandidateEditState, formData: FormD
     // El anterior ya no lo usa nadie: el CV es de la persona, no de la postulación.
     const old = typeof current.cv_file_path === "string" ? current.cv_file_path : null;
     if (old && old !== patch.cv_file_path) await removeCv(old);
-    // Con CV nuevo se vuelve a calificar esta postulación (si la vacante no tiene pesos, la tarea lo dice).
-    if (aiEnabled()) {
-      try {
-        const taskId = await enqueue("cv_score", { application_id: d.application_id }, { dedupeKey: `cv_score:${d.application_id}` });
-        after(() => runTaskNow(taskId).then(() => undefined, (e) => console.error("cv_score", d.application_id, e)));
-      } catch (e) {
-        console.error("cv_score", d.application_id, e);
-      }
-    }
+    await rescoreCv(d.application_id);
   }
 
   await logCandidateEdit(supabase, d.application_id, { candidate_id: application.candidate_id, fields: d.cv_path ? [...changed, "cv_file_path"] : changed });
   revalidatePath(`/candidatos/${d.application_id}`);
   revalidatePath("/candidatos");
   revalidatePath("/tablero");
+  return { ok: true };
+}
+
+export type CvFromWhatsAppResult = { ok: true } | { ok: false; error: string };
+
+/**
+ * "Subir CV" en un archivo que el candidato mandó por WhatsApp: el PDF se copia tal cual al bucket `cvs`;
+ * una foto (JPG o PNG) se guarda como PDF de una página. Reemplaza el CV anterior y vuelve a calificar,
+ * como la edición de la ficha. Mensaje y candidato se leen con la sesión (RLS decide); service role solo para Storage.
+ */
+export async function setCvFromWhatsApp(applicationId: string, messageId: string): Promise<CvFromWhatsAppResult> {
+  try {
+    await assertStaff();
+  } catch (e) {
+    return { ok: false, error: e instanceof UnauthorizedError ? e.message : "No autorizado" };
+  }
+  if (!z.string().uuid().safeParse(applicationId).success || !z.string().uuid().safeParse(messageId).success) return { ok: false, error: "Datos no válidos" };
+  if (MOCK) return { ok: false, error: MOCK_WRITE_ERROR };
+
+  const supabase = await createClient();
+  const { data: application } = await supabase.from("applications").select("candidate_id").eq("id", applicationId).maybeSingle();
+  if (!application) return { ok: false, error: "Candidato no encontrado o no lo tienes asignado" };
+  const { data: message } = await supabase
+    .from("wa_messages")
+    .select("media_path, media_mime, direction, wa_conversations(candidate_id)")
+    .eq("id", messageId)
+    .maybeSingle();
+  if (!message?.media_path || message.direction !== "inbound" || message.wa_conversations?.candidate_id !== application.candidate_id) {
+    return { ok: false, error: "No se encontró el archivo en la conversación de este candidato" };
+  }
+  const mime = (message.media_mime ?? "").split(";")[0].trim().toLowerCase();
+  if (mime !== "application/pdf" && !isCvImage(mime)) return { ok: false, error: "Solo se puede usar como CV un PDF o una foto (JPG o PNG)." };
+
+  const { data: current } = await supabase.from("candidates").select("cv_file_path").eq("id", application.candidate_id).maybeSingle();
+  if (!current) return { ok: false, error: "Candidato no encontrado o no lo tienes asignado" };
+
+  const admin = createAdminClient();
+  const { data: file, error: downloadError } = await admin.storage.from("wa-media").download(message.media_path);
+  if (downloadError || !file) return { ok: false, error: "No se pudo leer el archivo de WhatsApp" };
+  let pdf: Uint8Array = new Uint8Array(await file.arrayBuffer());
+  if (isCvImage(mime)) {
+    try {
+      pdf = await imageToPdf(pdf, mime);
+    } catch {
+      return { ok: false, error: "No se pudo convertir la foto a PDF" };
+    }
+  }
+  if (pdf.byteLength > MAX_BYTES) return { ok: false, error: "El CV no puede pesar más de 20 MB" };
+
+  let cvText: string | null = null;
+  try {
+    cvText = (await extractCv(pdf)).text || null;
+  } catch {
+    cvText = null; // PDF raro o foto: Claude lo lee igual al calificar
+  }
+  const finalPath = `${application.candidate_id}/cv/${randomUUID()}.pdf`;
+  const { error: uploadError } = await admin.storage.from(BUCKET).upload(finalPath, pdf, { contentType: "application/pdf" });
+  if (uploadError) return { ok: false, error: uploadError.message };
+
+  const { data: saved, error } = await supabase
+    .from("candidates")
+    .update({ cv_file_path: finalPath, cv_text: cvText })
+    .eq("id", application.candidate_id)
+    .select("id");
+  if (error || !saved?.length) {
+    await removeCv(finalPath);
+    return { ok: false, error: error?.message ?? "No tienes permiso para editar a este candidato" };
+  }
+  if (current.cv_file_path && current.cv_file_path !== finalPath) await removeCv(current.cv_file_path);
+  await rescoreCv(applicationId);
+  await logCandidateEdit(supabase, applicationId, { candidate_id: application.candidate_id, fields: ["cv_file_path"] });
+  revalidatePath(`/candidatos/${applicationId}`);
+  revalidatePath("/candidatos");
   return { ok: true };
 }
 

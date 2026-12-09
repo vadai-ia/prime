@@ -10,6 +10,7 @@ import { MOCK } from "@/lib/mock";
 import { getCurrentUser } from "@/lib/dal";
 import { WhatsAppComposer } from "./whatsapp-composer";
 import { WhatsAppAiToggle } from "./whatsapp-ai-toggle";
+import { WhatsAppCvButton } from "./whatsapp-cv-button";
 
 const STATUS_TEXT: Record<WaMessage["status"], string> = {
   queued: "en cola",
@@ -55,7 +56,7 @@ export async function WhatsApp({ detail }: { detail: ApplicationDetail }) {
         <div className="rounded-card border border-line bg-canvas p-4">
           <div className="space-y-3">
             {conv.messages.map((m) => (
-              <Bubble key={m.id} message={m} applicationId={detail.application.id} />
+              <Bubble key={m.id} message={m} applicationId={detail.application.id} hasCv={!!detail.candidate.cv_file_path} />
             ))}
             {conv.messages.length === 0 && <p className="py-6 text-center text-sm text-ink-muted">Sin mensajes.</p>}
           </div>
@@ -93,8 +94,12 @@ export async function WhatsApp({ detail }: { detail: ApplicationDetail }) {
   );
 }
 
-function Bubble({ message: m, applicationId }: { message: WaMessage; applicationId: string }) {
+/** Archivos que se pueden usar como CV: PDF, o foto que se guarda como PDF (setCvFromWhatsApp). */
+const CV_MIMES = ["application/pdf", "image/jpeg", "image/png"];
+
+function Bubble({ message: m, applicationId, hasCv }: { message: WaMessage; applicationId: string; hasCv: boolean }) {
   const outbound = m.direction === "outbound";
+  const cvCandidate = !outbound && !!m.media_path && !MOCK && CV_MIMES.includes((m.media_mime ?? "").split(";")[0].trim().toLowerCase());
   const payload = asJson<InteractivePayload>(m.interactive_payload, {});
   const fileName = m.media_path?.split("/").pop();
   const mediaClass = "mb-1 flex items-center gap-2 rounded-lg border border-dashed border-line bg-canvas px-3 py-2 text-xs text-ink-muted";
@@ -126,7 +131,8 @@ function Bubble({ message: m, applicationId }: { message: WaMessage; application
             </div>
           )
         )}
-        {m.body && <p className="whitespace-pre-wrap">{m.body}</p>}
+        {cvCandidate && <WhatsAppCvButton applicationId={applicationId} messageId={m.id} hasCv={hasCv} />}
+        {m.body &&<p className="whitespace-pre-wrap">{m.body}</p>}
         {m.type === "interactive" && payload.buttons && payload.buttons.length > 0 && (
           <div className="mt-2 flex flex-wrap gap-1.5">
             {payload.buttons.map((b) => (
