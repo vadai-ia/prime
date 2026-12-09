@@ -18,6 +18,7 @@ import { listVacancyTeams } from "@/lib/queries/assignments";
 import { AssignedRecruiter } from "@/components/candidate/assigned-recruiter";
 import { STAGE_LABELS } from "@/lib/labels";
 import { AssignForm, type TeamMember } from "./assign-form";
+import { ContactNameEditor } from "./name-editor";
 
 export const metadata: Metadata = { title: "Conversación · Captación · Prime HR Innovation" };
 
@@ -141,7 +142,7 @@ export default async function ContactConversationPage(props: { params: Promise<{
     <div>
       <PageHeader
         backHref={back}
-        title={contact.name?.trim() || "Sin nombre"}
+        title={<ContactNameEditor contactId={contactId} name={contact.name} />}
         subtitle={
           <span className="flex flex-wrap items-center gap-2">
             {fmtPhone(phone ?? contact.phone_number)} · empezó {fmtDateTime(contact.created_at)}

@@ -189,6 +189,11 @@ export async function addContactTags(contactId: string, tags: string[]): Promise
   await call(`/contacts/v1/${encodeURIComponent(contactId)}`, { method: "PATCH", body: { add_tags: tags } });
 }
 
+/** Cambia el nombre del contacto (PATCH con name). La llave necesita contacts:write. */
+export async function renameContact(contactId: string, name: string): Promise<void> {
+  await call(`/contacts/v1/${encodeURIComponent(contactId)}`, { method: "PATCH", body: { name } });
+}
+
 export type WhaapyTagCount = { name: string; count: number };
 
 /** Los tags que existen en los contactos del negocio, con cuántos contactos trae cada uno. */

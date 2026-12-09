@@ -10,7 +10,7 @@ import { enqueue, runTaskNow } from "@/lib/queue/run";
 import { genericTagKey, tagAssignKey } from "@/lib/queue/handlers";
 import { MOCK_CORE, MOCK_WRITE_ERROR } from "@/lib/mock";
 import { GENERIC_TAG, normalizePhrase, SOCIAL_TAG } from "@/lib/social/phrases";
-import { getContact, hasTag, WhaapyError, whaapyEnabled } from "@/lib/integrations/whaapy";
+import { getContact, hasTag, renameContact, WhaapyError, whaapyEnabled } from "@/lib/integrations/whaapy";
 import { createCandidateFromBulk } from "./candidates";
 
 export type SocialPhraseState = { error?: string; ok?: boolean; message?: string } | undefined;
@@ -165,6 +165,50 @@ export async function assignSocialContact(_prev: SocialAssignState, formData: Fo
   revalidatePath("/captacion");
   revalidatePath(`/captacion/contacto/${d.contact_id}`);
   return { ok: true, message: d.recruiter_id ? "Dado de alta y asignado." : "Dado de alta sin responsable.", applicationId: result.applicationId };
+}
+
+export type ContactNameState = { error?: string; ok?: boolean } | undefined;
+
+const nameSchema = z.object({
+  contact_id: z.string().trim().min(1).max(100),
+  name: z.string().trim().min(1, "Escribe el nombre").max(120, "Máximo 120 caracteres"),
+});
+
+/**
+ * Captación: corrige el nombre del contacto en Whaapy (de ahí lo leen la lista, la conversación y el alta)
+ * y en su fila de social_leads (Últimos repartos). No toca al candidato si ya lo es: ese se edita en su ficha.
+ */
+export async function renameSocialContact(_prev: ContactNameState, formData: FormData): Promise<ContactNameState> {
+  try {
+    await assertAdmin();
+  } catch (e) {
+    return { error: e instanceof UnauthorizedError ? e.message : "No autorizado" };
+  }
+  if (MOCK_CORE) return { error: MOCK_WRITE_ERROR };
+  if (!whaapyEnabled()) return { error: "Falta WHAAPY_API_KEY en el servidor." };
+
+  const parsed = nameSchema.safeParse({ contact_id: formData.get("contact_id"), name: formData.get("name") });
+  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Datos no válidos" };
+  const { contact_id, name } = parsed.data;
+
+  try {
+    await renameContact(contact_id, name);
+    // Se lee de vuelta: si Whaapy ignoró el campo, se dice en lugar de fingir que quedó.
+    const found = await getContact(contact_id);
+    if (!found) return { error: "Whaapy ya no tiene este contacto" };
+    if (found.contact.name?.trim() !== name) return { error: "Whaapy no guardó el nombre. Cámbialo desde el panel de Whaapy." };
+  } catch (e) {
+    if (e instanceof WhaapyError && e.status === 403) return { error: "La llave de Whaapy no tiene permiso para editar contactos (contacts:write)." };
+    return { error: e instanceof WhaapyError ? `Whaapy: ${e.message}` : "No se pudo guardar en Whaapy" };
+  }
+
+  // social_leads solo la escribe el service role (0038); quien llega aquí ya es admin.
+  const { error } = await createAdminClient().from("social_leads").update({ contact_name: name }).eq("whaapy_contact_id", contact_id);
+  if (error) console.error("social_leads contact_name", contact_id, error.message);
+
+  revalidatePath("/captacion");
+  revalidatePath(`/captacion/contacto/${contact_id}`);
+  return { ok: true };
 }
 
 export type GenericTagState = { error?: string; ok?: boolean; message?: string } | undefined;
