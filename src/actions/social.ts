@@ -146,12 +146,16 @@ export async function assignSocialContact(_prev: SocialAssignState, formData: Fo
   }
   if (!found) return { error: "Whaapy ya no tiene este contacto" };
   const { contact } = found;
-  const name = contact.name?.trim() ?? "";
+  // Se cuenta por caracteres, como zod (un emoji es 1, no 2): "😊😊" tiene 2 y el alta lo rechazaba.
+  const chars = Array.from(contact.name?.trim() ?? "");
+  const name = chars.slice(0, 120).join("").trim();
+  // Nombre corto ("Al", "😊"): se conserva y se completa con el teléfono para pasar el mínimo de 3.
+  const fullName = Array.from(name).length >= 3 ? name : name ? `${name} (WhatsApp ${contact.phone_number})` : `WhatsApp ${contact.phone_number}`;
 
   const result = await createCandidateFromBulk({
     profile_id: d.profile_id,
     source_channel: hasTag(contact, SOCIAL_TAG) ? "facebook" : "other",
-    full_name: name.length >= 3 ? name.slice(0, 120) : `WhatsApp ${contact.phone_number}`,
+    full_name: fullName,
     phone: contact.phone_number,
     email: "",
     municipality: "",
