@@ -1,9 +1,9 @@
 import "server-only";
 import type { createClient } from "@/lib/supabase/server";
 import type { Enums } from "@/lib/db/types";
-import { searchContacts, whaapyEnabled, WhaapyError, type WhaapyContact } from "@/lib/integrations/whaapy";
+import { searchContacts, whaapyEnabled, WhaapyError, type ContactSearch, type WhaapyContact } from "@/lib/integrations/whaapy";
 import { SOCIAL_TAG } from "@/lib/social/phrases";
-import { toE164Mx } from "@/lib/domain/phone";
+import { searchDigits, toE164Mx } from "@/lib/domain/phone";
 import { utcIsoToZoned, zonedToUtcIso } from "@/lib/domain/time";
 import { addDays } from "@/lib/email/schedule";
 
@@ -91,15 +91,48 @@ export type SocialContacts = {
 const label = (p: { title: string; clients: { name: string } | null }) => `${p.title}${p.clients?.name ? ` · ${p.clients.name}` : ""}`;
 const chunks = <T,>(list: T[]) => Array.from({ length: Math.ceil(list.length / 200) }, (_, i) => list.slice(i * 200, i * 200 + 200));
 
+// La búsqueda en vivo vuelve a pintar la página en cada pausa al escribir: la lista de Whaapy (hasta
+// 20 llamadas) se guarda un minuto por tag y fechas para no pedirla otra vez con cada letra.
+const CACHE_MS = 60_000;
+type Found = Awaited<ReturnType<typeof searchContacts>>;
+const contactsCache = new Map<string, { at: number; found: Found }>();
+
+async function fetchContacts(opts: ContactSearch): Promise<Found> {
+  const key = JSON.stringify([opts.tag ?? null, opts.createdFrom ?? null, opts.createdTo ?? null, opts.maxPages ?? null]);
+  const hit = contactsCache.get(key);
+  if (hit && Date.now() - hit.at < CACHE_MS) return hit.found;
+  const found = await searchContacts(opts);
+  contactsCache.set(key, { at: Date.now(), found });
+  for (const [k, v] of contactsCache) if (Date.now() - v.at >= CACHE_MS) contactsCache.delete(k);
+  return found;
+}
+
+/** Tras cambiar algo de un contacto en Whaapy (p. ej. su nombre), para que se vea sin esperar el minuto. */
+export function forgetSocialContactsCache(): void {
+  contactsCache.clear();
+}
+
+/** Sin mayúsculas ni acentos: "jose" encuentra a "José". */
+const fold = (s: string) => s.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase().trim();
+
+/** Con 4 dígitos o más busca en el teléfono (solo dígitos); si no, en el nombre. */
+function matchesSearch(c: WhaapyContact, q: string): boolean {
+  const digits = searchDigits(q);
+  if (digits) return c.phone_number.replace(/\D/g, "").includes(digits);
+  return fold(c.name ?? "").includes(fold(q));
+}
+
 export async function loadSocialContacts(supabase: Supabase, f: CaptacionFilters, opts: { maxPages?: number } = {}): Promise<SocialContacts> {
   if (!whaapyEnabled()) return { rows: [], fetched: 0, ownedCount: 0, total: 0, truncated: false, error: "Falta WHAAPY_API_KEY en el servidor." };
   let found: { contacts: WhaapyContact[]; total: number; truncated: boolean };
   try {
-    found = await searchContacts({ tag: f.tag, search: f.q || undefined, createdFrom: f.from, createdTo: f.to, maxPages: opts.maxPages });
+    // A Whaapy solo van tag y fechas; la búsqueda por nombre o teléfono se hace aquí.
+    found = await fetchContacts({ tag: f.tag, createdFrom: f.from, createdTo: f.to, maxPages: opts.maxPages });
   } catch (e) {
     return { rows: [], fetched: 0, ownedCount: 0, total: 0, truncated: false, error: e instanceof WhaapyError ? e.message : "No se pudo leer Whaapy" };
   }
-  const { contacts } = found;
+  const contacts = f.q ? found.contacts.filter((c) => matchesSearch(c, f.q)) : found.contacts;
+  if (f.q) found = { ...found, total: contacts.length };
 
   const { data: users } = await supabase.from("users").select("id, full_name, email");
   const userName = new Map((users ?? []).map((u) => [u.id, u.full_name || u.email]));

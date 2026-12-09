@@ -2,6 +2,7 @@ import { CHANNEL_LABELS, PIPELINE_STAGES, STAGE_LABELS, type Stage } from "@/lib
 import type { ClientSummary, ProfileSummary, SourceChannel } from "@/lib/queries/types";
 import { NO_OWNER } from "@/lib/owner";
 import { ClientProfileSelects } from "./client-profile-selects";
+import { LiveSearch } from "@/components/ui/live-search";
 
 const selectClass =
   "rounded-lg border border-line bg-surface px-3 py-2 text-sm text-ink shadow-sm outline-none focus:border-leaf focus:ring-2 focus:ring-leaf/25";
@@ -62,14 +63,7 @@ export function Filters({
           ))}
         </select>
       )}
-      <input
-        type="search"
-        name="q"
-        defaultValue={values.search ?? ""}
-        placeholder="Buscar por nombre"
-        className={`${selectClass} min-w-48 placeholder:text-ink-faint`}
-        aria-label="Buscar"
-      />
+      <LiveSearch defaultValue={values.search ?? ""} placeholder="Nombre o teléfono" className={`${selectClass} min-w-48 placeholder:text-ink-faint`} ariaLabel="Buscar" />
       <button type="submit" className="rounded-lg bg-forest px-3.5 py-2 text-sm font-medium text-on-forest transition hover:bg-forest-deep">
         Filtrar
       </button>

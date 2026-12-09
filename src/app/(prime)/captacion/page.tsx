@@ -13,6 +13,8 @@ import { SimpleTable } from "../reportes/simple-table";
 import { GENERIC_TAG, MESSAGE_TAG_LABELS, SOCIAL_TAG } from "@/lib/social/phrases";
 import { listContactTags, whaapyEnabled, type WhaapyTagCount } from "@/lib/integrations/whaapy";
 import { fmtDate, fmtDateTime, fmtPhone, timeAgo } from "@/lib/format";
+import { searchDigits } from "@/lib/domain/phone";
+import { LiveSearch } from "@/components/ui/live-search";
 import { captacionQuery, loadSocialContacts, parseCaptacionFilters, todayMx, type OwnerApp } from "@/lib/queries/social-contacts";
 import { DeletePhraseButton, DeleteTagButton, GenericTagButton, PhraseForm, TabField, TagAssignButton, TagForm } from "./phrase-forms";
 import { contactHref } from "./filters";
@@ -60,18 +62,22 @@ export default async function CaptacionPage(props: { searchParams: Promise<Searc
   const today = todayMx();
   const supabase = await createClient();
 
+  // La misma búsqueda de Contactos aplica a los repartos: por teléfono con 4 dígitos o más, si no por nombre.
+  const qDigits = q ? searchDigits(q) : null;
+  let leadsQuery = supabase
+    .from("social_leads")
+    .select(
+      "whaapy_contact_id, contact_name, phone_e164, status, detail, profile_id, updated_at, social_tags!social_leads_tag_id_fkey(tag), applications!social_leads_application_id_fkey(id, users!applications_assigned_recruiter_id_fkey(full_name))",
+    )
+    .not("tag_id", "is", null);
+  if (qDigits) leadsQuery = leadsQuery.like("phone_e164", `%${qDigits}%`);
+  else if (q) leadsQuery = leadsQuery.ilike("contact_name", `%${q}%`);
+
   const [{ data: phrases }, { data: tagRules }, { data: tagLeads, error: tagLeadsError }, { data: profiles }, found, tags] = await Promise.all([
     supabase.from("social_phrases").select("id, phrase, profile_id, created_at").order("created_at", { ascending: false }),
     supabase.from("social_tags").select("id, tag, profile_id, created_at").order("created_at", { ascending: false }),
     // Lo que hizo el reparto por tag: a quién, a qué vacante y con qué reclutador.
-    supabase
-      .from("social_leads")
-      .select(
-        "whaapy_contact_id, contact_name, phone_e164, status, detail, profile_id, updated_at, social_tags!social_leads_tag_id_fkey(tag), applications!social_leads_application_id_fkey(id, users!applications_assigned_recruiter_id_fkey(full_name))",
-      )
-      .not("tag_id", "is", null)
-      .order("updated_at", { ascending: false })
-      .limit(100),
+    leadsQuery.order("updated_at", { ascending: false }).limit(100),
     supabase.from("job_profiles").select("id, title, status, clients(name)").neq("status", "closed").order("title"),
     loadSocialContacts(supabase, filters),
     whaapyEnabled() ? listContactTags().catch((): WhaapyTagCount[] => []) : Promise.resolve<WhaapyTagCount[]>([]),
@@ -134,6 +140,7 @@ export default async function CaptacionPage(props: { searchParams: Promise<Searc
           {total} {total === 1 ? "contacto" : "contactos"}
           {tagFilter ? ` con el tag ${tagLabel(tagFilter)}` : ""}
           {from || to ? " que empezaron en ese rango" : ""}
+          {q ? ` que coinciden con “${q}”` : ""}
           {fetched ? ` · ${ownedCount} con responsable · ${fetched - ownedCount} sin asignar` : ""}
         </p>
       )}
@@ -141,7 +148,11 @@ export default async function CaptacionPage(props: { searchParams: Promise<Searc
         <p className={alertErrorClass}>Whaapy: {error}</p>
       ) : (
         <>
-          {truncated && <p className="mb-3 text-sm text-amber">Se muestran los {fetched} más recientes; usa la búsqueda o las fechas para encontrar el resto.</p>}
+          {truncated && (
+            <p className="mb-3 text-sm text-amber">
+              {q ? "La búsqueda solo revisó los contactos más recientes; si no aparece, acota con las fechas." : `Se muestran los ${fetched} más recientes; usa la búsqueda o las fechas para encontrar el resto.`}
+            </p>
+          )}
           <SimpleTable
             headers={["Contacto", "Empezó", "Mensaje inicial", "Vacante", "Responsable", "Último contacto", ""]}
             rows={shown.map(({ contact: c, phone, apps, lead, vacancy }) => {
@@ -287,7 +298,7 @@ export default async function CaptacionPage(props: { searchParams: Promise<Searc
               fmtDateTime(l.updated_at),
             ];
           })}
-          empty="Todavía nadie ha entrado por tag"
+          empty={q ? "Nadie coincide con la búsqueda" : "Todavía nadie ha entrado por tag"}
         />
       )}
     </section>
@@ -316,7 +327,7 @@ export default async function CaptacionPage(props: { searchParams: Promise<Searc
         </label>
         <label className="text-xs font-medium text-ink-muted">
           Nombre o teléfono
-          <input name="q" defaultValue={q} placeholder="Buscar" className={`${inputClass} w-52`} />
+          <LiveSearch defaultValue={q} placeholder="Buscar" className={`${inputClass} w-52`} />
         </label>
         <label className="text-xs font-medium text-ink-muted">
           Contactos

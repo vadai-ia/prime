@@ -14,3 +14,9 @@ export function toE164Mx(input: string | null | undefined): string | null {
 
   return d.length === 10 && d[0] !== "0" ? `+52${d}` : null;
 }
+
+/** Búsqueda libre: con 4 dígitos o más es un teléfono (solo los dígitos, sin espacios ni +52); si no, un nombre. */
+export function searchDigits(search: string): string | null {
+  const digits = search.replace(/\D/g, "");
+  return digits.length >= 4 ? digits : null;
+}

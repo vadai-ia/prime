@@ -5,6 +5,7 @@ import { MOCK_PIPELINE as MOCK } from "@/lib/mock";
 import * as mock from "@/lib/mock/data";
 import { countStages } from "@/lib/metrics";
 import { NO_OWNER, ownedBy } from "@/lib/owner";
+import { searchDigits } from "@/lib/domain/phone";
 import type { ApplicationDetail, CandidateHistoryRow, DocumentWithType, PipelineRow, SourceChannel, Stage, StageCounts } from "./types";
 
 export { STAGES, STAGE_LABELS } from "@/lib/labels";
@@ -27,7 +28,11 @@ function applyFilters(rows: PipelineRow[], f: PipelineFilters): PipelineRow[] {
     .filter((r) => !f.clientId || r.client_id === f.clientId)
     .filter((r) => (f.stage ? r.stage === f.stage : f.includeDiscarded || r.stage !== "discarded"))
     .filter((r) => !f.channel || r.source_channel === f.channel)
-    .filter((r) => !f.search || (r.full_name ?? "").toLowerCase().includes(f.search.toLowerCase()))
+    .filter((r) => {
+      if (!f.search) return true;
+      const digits = searchDigits(f.search);
+      return digits ? (r.phone_e164 ?? "").includes(digits) : (r.full_name ?? "").toLowerCase().includes(f.search.toLowerCase());
+    })
     .filter((r) => !f.ownerId || ownedBy(r, f.ownerId))
     .sort((a, b) => (a.stage_order ?? 0) - (b.stage_order ?? 0) || (b.stage_changed_at ?? "").localeCompare(a.stage_changed_at ?? ""));
 }
@@ -44,7 +49,10 @@ export async function listPipeline(filters: PipelineFilters = {}): Promise<Pipel
   if (filters.stage) query = query.eq("stage", filters.stage);
   else if (!filters.includeDiscarded) query = query.neq("stage", "discarded");
   if (filters.channel) query = query.eq("source_channel", filters.channel);
-  if (filters.search) query = query.ilike("full_name", `%${filters.search}%`);
+  if (filters.search) {
+    const digits = searchDigits(filters.search);
+    query = digits ? query.like("phone_e164", `%${digits}%`) : query.ilike("full_name", `%${filters.search}%`);
+  }
   if (filters.ownerId === NO_OWNER) query = query.is("assigned_recruiter_id", null);
   else if (filters.ownerId) query = query.eq("assigned_recruiter_id", filters.ownerId);
   const { data, error } = await query;

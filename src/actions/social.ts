@@ -12,6 +12,7 @@ import { MOCK_CORE, MOCK_WRITE_ERROR } from "@/lib/mock";
 import { GENERIC_TAG, normalizePhrase, SOCIAL_TAG } from "@/lib/social/phrases";
 import { getContact, hasTag, renameContact, WhaapyError, whaapyEnabled } from "@/lib/integrations/whaapy";
 import { createCandidateFromBulk } from "./candidates";
+import { forgetSocialContactsCache } from "@/lib/queries/social-contacts";
 
 export type SocialPhraseState = { error?: string; ok?: boolean; message?: string } | undefined;
 
@@ -206,6 +207,7 @@ export async function renameSocialContact(_prev: ContactNameState, formData: For
   const { error } = await createAdminClient().from("social_leads").update({ contact_name: name }).eq("whaapy_contact_id", contact_id);
   if (error) console.error("social_leads contact_name", contact_id, error.message);
 
+  forgetSocialContactsCache();
   revalidatePath("/captacion");
   revalidatePath(`/captacion/contacto/${contact_id}`);
   return { ok: true };
