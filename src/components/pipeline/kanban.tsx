@@ -6,6 +6,7 @@ import { CalendarClock } from "lucide-react";
 import { setStage } from "@/actions/applications";
 import {
   CHANNEL_LABELS,
+  DISCARD_REASON_LABELS,
   PIPELINE_STAGES,
   PREFILTER_LABELS,
   PREFILTER_TONES,
@@ -196,6 +197,11 @@ function KanbanCard({ row, today, showOwner, isDragging, onDragStart, onDragEnd 
       <p className="mt-2 text-[11px] text-ink-faint">
         {row.source_channel ? CHANNEL_LABELS[row.source_channel] : "—"} · {daysLabel(row.days_in_stage)} en etapa
       </p>
+      {row.stage === "discarded" && (
+        <p className="mt-1 truncate text-[11px] text-ink-muted" title={row.discard_reason ?? undefined}>
+          Motivo: {row.discard_reason_key ? DISCARD_REASON_LABELS[row.discard_reason_key] : "sin motivo"}
+        </p>
+      )}
       {showOwner &&
         (row.assigned_recruiter_name ? (
           <p className="mt-1 truncate text-[11px] text-ink-muted">Responsable: {row.assigned_recruiter_name}</p>

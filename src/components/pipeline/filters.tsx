@@ -1,4 +1,4 @@
-import { CHANNEL_LABELS, PIPELINE_STAGES, STAGE_LABELS, type Stage } from "@/lib/labels";
+import { CHANNEL_LABELS, DISCARD_REASON_LABELS, NO_DISCARD_REASON, PIPELINE_STAGES, STAGE_LABELS, type DiscardReasonFilter, type Stage } from "@/lib/labels";
 import type { ClientSummary, ProfileSummary, SourceChannel } from "@/lib/queries/types";
 import { NO_OWNER } from "@/lib/owner";
 import { ClientProfileSelects } from "./client-profile-selects";
@@ -11,6 +11,7 @@ export type PipelineFilterValues = {
   profileId?: string;
   clientId?: string;
   stage?: Stage;
+  discardReason?: DiscardReasonFilter;
   channel?: SourceChannel;
   search?: string;
   /** Responsable del postulante o "sin-asignar" (solo admin). */
@@ -44,6 +45,16 @@ export function Filters({
         ))}
         <option value="discarded">{STAGE_LABELS.discarded}</option>
       </select>
+      {/* Con un motivo elegido solo salen descartados (la página pone la etapa en Descartado). */}
+      <select name="motivo" defaultValue={values.discardReason ?? ""} className={selectClass} aria-label="Motivo de descarte">
+        <option value="">Todos los motivos de descarte</option>
+        {(Object.keys(DISCARD_REASON_LABELS) as (keyof typeof DISCARD_REASON_LABELS)[]).map((k) => (
+          <option key={k} value={k}>
+            Descartado: {DISCARD_REASON_LABELS[k]}
+          </option>
+        ))}
+        <option value={NO_DISCARD_REASON}>Descartado sin motivo</option>
+      </select>
       <select name="channel" defaultValue={values.channel ?? ""} className={selectClass} aria-label="Canal">
         <option value="">Todos los canales</option>
         {(Object.keys(CHANNEL_LABELS) as SourceChannel[]).map((c) => (
@@ -67,7 +78,7 @@ export function Filters({
       <button type="submit" className="rounded-lg bg-forest px-3.5 py-2 text-sm font-medium text-on-forest transition hover:bg-forest-deep">
         Filtrar
       </button>
-      {(values.profileId || values.clientId || values.stage || values.channel || values.search || values.ownerId) && (
+      {(values.profileId || values.clientId || values.stage || values.discardReason || values.channel || values.search || values.ownerId) && (
         <a href={`/candidatos?view=${values.view}`} className="text-sm text-ink-muted underline-offset-2 hover:text-forest hover:underline">
           Limpiar
         </a>

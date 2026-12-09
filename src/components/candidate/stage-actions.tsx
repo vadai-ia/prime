@@ -105,7 +105,10 @@ export function StageActions({ applicationId, stage, discardedFrom, name }: { ap
           <input type="hidden" name="stage" value="discarded" />
           <label className={labelClass}>
             Motivo
-            <select name="discardKey" defaultValue="other" className={inputClass}>
+            <select name="discardKey" defaultValue="" required className={inputClass}>
+              <option value="" disabled>
+                Elige el motivo…
+              </option>
               {(Object.keys(DISCARD_REASON_LABELS) as (keyof typeof DISCARD_REASON_LABELS)[]).map((key) => (
                 <option key={key} value={key}>
                   {DISCARD_REASON_LABELS[key]}

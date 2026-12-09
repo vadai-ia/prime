@@ -174,6 +174,17 @@ export const DOC_STATUS_TONES: Record<Enums<"doc_status">, Tone> = {
   rejected: "danger",
 };
 
+/** Filtro de Candidatos: descartados sin motivo categorizado (los viejos o los de antes del catálogo). */
+export const NO_DISCARD_REASON = "sin-motivo";
+export type DiscardReasonFilter = Enums<"discard_reason_key"> | typeof NO_DISCARD_REASON;
+
+/** El parámetro `motivo` de la URL, validado contra el catálogo. */
+export function parseDiscardReason(value: string | null | undefined): DiscardReasonFilter | undefined {
+  if (!value) return undefined;
+  if (value === NO_DISCARD_REASON) return NO_DISCARD_REASON;
+  return value in DISCARD_REASON_LABELS ? (value as Enums<"discard_reason_key">) : undefined;
+}
+
 export const DISCARD_REASON_LABELS: Record<Enums<"discard_reason_key">, string> = {
   age: "Edad",
   commute: "Traslado",

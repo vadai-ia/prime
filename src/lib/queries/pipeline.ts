@@ -6,6 +6,7 @@ import * as mock from "@/lib/mock/data";
 import { countStages } from "@/lib/metrics";
 import { NO_OWNER, ownedBy } from "@/lib/owner";
 import { searchDigits } from "@/lib/domain/phone";
+import { NO_DISCARD_REASON, type DiscardReasonFilter } from "@/lib/labels";
 import type { ApplicationDetail, CandidateHistoryRow, DocumentWithType, PipelineRow, SourceChannel, Stage, StageCounts } from "./types";
 
 export { STAGES, STAGE_LABELS } from "@/lib/labels";
@@ -17,6 +18,8 @@ export type PipelineFilters = {
   stage?: Stage;
   channel?: SourceChannel;
   search?: string;
+  /** Motivo de descarte (implica etapa Descartado); `NO_DISCARD_REASON` = descartados sin motivo. */
+  discardReason?: DiscardReasonFilter;
   includeDiscarded?: boolean;
   /** Responsable del postulante (0037); `NO_OWNER` = sin responsable. Solo le sirve al admin: al reclutador RLS ya le da solo los suyos. */
   ownerId?: string;
@@ -33,6 +36,7 @@ function applyFilters(rows: PipelineRow[], f: PipelineFilters): PipelineRow[] {
       const digits = searchDigits(f.search);
       return digits ? (r.phone_e164 ?? "").includes(digits) : (r.full_name ?? "").toLowerCase().includes(f.search.toLowerCase());
     })
+    .filter((r) => !f.discardReason || (r.stage === "discarded" && (f.discardReason === NO_DISCARD_REASON ? !r.discard_reason_key : r.discard_reason_key === f.discardReason)))
     .filter((r) => !f.ownerId || ownedBy(r, f.ownerId))
     .sort((a, b) => (a.stage_order ?? 0) - (b.stage_order ?? 0) || (b.stage_changed_at ?? "").localeCompare(a.stage_changed_at ?? ""));
 }
@@ -52,6 +56,10 @@ export async function listPipeline(filters: PipelineFilters = {}): Promise<Pipel
   if (filters.search) {
     const digits = searchDigits(filters.search);
     query = digits ? query.like("phone_e164", `%${digits}%`) : query.ilike("full_name", `%${filters.search}%`);
+  }
+  if (filters.discardReason) {
+    query = query.eq("stage", "discarded");
+    query = filters.discardReason === NO_DISCARD_REASON ? query.is("discard_reason_key", null) : query.eq("discard_reason_key", filters.discardReason);
   }
   if (filters.ownerId === NO_OWNER) query = query.is("assigned_recruiter_id", null);
   else if (filters.ownerId) query = query.eq("assigned_recruiter_id", filters.ownerId);

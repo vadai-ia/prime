@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { CHANNEL_LABELS, PREFILTER_LABELS, PREFILTER_TONES, PSYCH_VERDICT_LABELS, PSYCH_VERDICT_TONES } from "@/lib/labels";
+import { CHANNEL_LABELS, DISCARD_REASON_LABELS, PREFILTER_LABELS, PREFILTER_TONES, PSYCH_VERDICT_LABELS, PSYCH_VERDICT_TONES } from "@/lib/labels";
 import type { PipelineRow } from "@/lib/queries/types";
 import { Avatar } from "@/components/ui/avatar";
 import { Pill, StagePill } from "@/components/ui/pill";
@@ -61,6 +61,11 @@ export function PipelineList({ rows, showOwner = false }: { rows: PipelineRow[];
                 <td className={td}>
                   <div className="flex flex-col items-start gap-1">
                     <StagePill stage={row.stage} />
+                    {row.stage === "discarded" && (
+                      <span className="text-xs text-ink-muted" title={row.discard_reason ?? undefined}>
+                        {row.discard_reason_key ? DISCARD_REASON_LABELS[row.discard_reason_key] : "Sin motivo"}
+                      </span>
+                    )}
                     <HiredBadge badgeAt={row.hired_badge_at} hiredApplicationId={row.hired_application_id} applicationId={row.application_id} />
                   </div>
                 </td>

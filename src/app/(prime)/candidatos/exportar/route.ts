@@ -6,7 +6,7 @@ import { listPipeline } from "@/lib/queries/pipeline";
 import { listAllFollowups, type FollowupRow } from "@/lib/queries/followups";
 import { INACTIVE_MONTHS, listInactive, type InactiveMonths, type InactiveRow } from "@/lib/queries/inactive";
 import { toXlsx, XLSX_MIME, type Column } from "@/lib/export/xlsx";
-import { CHANNEL_LABELS, DISCARD_REASON_LABELS, FOLLOWUP_OUTCOME_LABELS, PREFILTER_LABELS, PSYCH_VERDICT_LABELS, STAGE_LABELS, STAGES, type Stage } from "@/lib/labels";
+import { CHANNEL_LABELS, DISCARD_REASON_LABELS, FOLLOWUP_OUTCOME_LABELS, PREFILTER_LABELS, PSYCH_VERDICT_LABELS, STAGE_LABELS, STAGES, parseDiscardReason, type Stage } from "@/lib/labels";
 import { fmtPhone, todayLocal } from "@/lib/format";
 import type { PipelineRow, SourceChannel } from "@/lib/queries/types";
 
@@ -107,10 +107,11 @@ export async function GET(req: NextRequest) {
   } else {
     // mismos filtros que la pantalla de Candidatos
     const stageParam = sp.get("stage");
-    const stage = STAGES.includes(stageParam as Stage) ? (stageParam as Stage) : undefined;
+    const discardReason = !stageParam || stageParam === "discarded" ? parseDiscardReason(sp.get("motivo")) : undefined;
+    const stage = discardReason ? "discarded" : STAGES.includes(stageParam as Stage) ? (stageParam as Stage) : undefined;
     const channelParam = sp.get("channel");
     const channel = channelParam && channelParam in CHANNEL_LABELS ? (channelParam as SourceChannel) : undefined;
-    const filters = { profileId: str(sp.get("profile")), clientId: str(sp.get("client")), stage, channel, search: str(sp.get("q")), ownerId: str(sp.get("responsable")) };
+    const filters = { profileId: str(sp.get("profile")), clientId: str(sp.get("client")), stage, discardReason, channel, search: str(sp.get("q")), ownerId: str(sp.get("responsable")) };
     const rows = await listPipeline({ ...filters, includeDiscarded: stage === "discarded" || sp.get("todos") === "1" });
     const applied = Object.fromEntries(Object.entries({ ...filters, todos: sp.get("todos") === "1" ? "1" : undefined }).filter(([, v]) => v)) as Record<string, string>;
     file = { name: "candidatos", sheet: "Candidatos", entity: "applications", filters: applied, rows: rows.length, build: () => toXlsx("Candidatos", PIPELINE_COLUMNS, rows) };

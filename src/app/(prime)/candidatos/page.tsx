@@ -7,7 +7,7 @@ import { listProfiles } from "@/lib/queries/profiles";
 import { listClients } from "@/lib/queries/clients";
 import { listStaff } from "@/lib/queries/users";
 import { NO_OWNER } from "@/lib/owner";
-import { CHANNEL_LABELS, STAGES, type Stage } from "@/lib/labels";
+import { CHANNEL_LABELS, STAGES, parseDiscardReason, type Stage } from "@/lib/labels";
 import type { SourceChannel } from "@/lib/queries/types";
 import { PageHeader } from "@/components/ui/page-header";
 import { ButtonLink } from "@/components/ui/button";
@@ -24,7 +24,9 @@ export default async function CandidatosPage(props: PageProps<"/candidatos">) {
   const profileId = str(sp.profile);
   const clientId = str(sp.client);
   const stageParam = str(sp.stage);
-  const stage = STAGES.includes(stageParam as Stage) ? (stageParam as Stage) : undefined;
+  // Un motivo de descarte deja la etapa en Descartado; si se eligió otra etapa, gana la etapa.
+  const discardReason = !stageParam || stageParam === "discarded" ? parseDiscardReason(str(sp.motivo)) : undefined;
+  const stage = discardReason ? "discarded" : STAGES.includes(stageParam as Stage) ? (stageParam as Stage) : undefined;
   const channelParam = str(sp.channel);
   const channel = channelParam && channelParam in CHANNEL_LABELS ? (channelParam as SourceChannel) : undefined;
   const search = str(sp.q);
@@ -34,7 +36,7 @@ export default async function CandidatosPage(props: PageProps<"/candidatos">) {
   const view: "kanban" | "lista" = str(sp.view) === "lista" ? "lista" : "kanban";
 
   const [rows, profiles, clients, staff] = await Promise.all([
-    listPipeline({ profileId, clientId, stage, channel, search, ownerId: ownerParam, includeDiscarded: stage === "discarded" }),
+    listPipeline({ profileId, clientId, stage, channel, search, discardReason, ownerId: ownerParam, includeDiscarded: stage === "discarded" }),
     listProfiles(),
     listClients(),
     isAdmin ? listStaff() : Promise.resolve([]),
@@ -47,6 +49,7 @@ export default async function CandidatosPage(props: PageProps<"/candidatos">) {
     if (clientId) params.set("client", clientId);
     if (profileId) params.set("profile", profileId);
     if (stage) params.set("stage", stage);
+    if (discardReason) params.set("motivo", discardReason);
     if (channel) params.set("channel", channel);
     if (search) params.set("q", search);
     if (ownerId) params.set("responsable", ownerId);
@@ -105,7 +108,7 @@ export default async function CandidatosPage(props: PageProps<"/candidatos">) {
           </>
         }
       />
-      <Filters values={{ profileId, clientId, stage, channel, search, ownerId, view }} profiles={profiles} clients={clients} recruiters={isAdmin ? recruiters : undefined} />
+      <Filters values={{ profileId, clientId, stage, discardReason, channel, search, ownerId, view }} profiles={profiles} clients={clients} recruiters={isAdmin ? recruiters : undefined} />
       <PipelineView rows={rows} view={view} stageFilter={stage} showOwner={isAdmin} />
     </div>
   );

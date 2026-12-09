@@ -33,6 +33,8 @@ export async function setStage(_prev: ActionState, formData: FormData): Promise<
     discardKey: formData.get("discardKey") || undefined,
   });
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Datos no válidos" };
+  // Descartar a mano pide el motivo: sin él, el filtro por motivo de Candidatos y los reportes no sirven.
+  if (parsed.data.stage === "discarded" && !parsed.data.discardKey) return { error: "Elige el motivo del descarte" };
   if (MOCK) return { error: MOCK_WRITE_ERROR };
 
   const supabase = await createClient();
@@ -40,7 +42,7 @@ export async function setStage(_prev: ActionState, formData: FormData): Promise<
     p_application_id: parsed.data.applicationId,
     p_to_stage: parsed.data.stage,
     p_reason: parsed.data.reason,
-    p_discard_reason_key: parsed.data.stage === "discarded" ? parsed.data.discardKey ?? "other" : undefined,
+    p_discard_reason_key: parsed.data.stage === "discarded" ? parsed.data.discardKey : undefined,
   });
   if (error) return { error: error.message };
 
