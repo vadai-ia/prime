@@ -4,7 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { MOCK_CORE } from "@/lib/mock";
 import { toXlsx, XLSX_MIME, type Column } from "@/lib/export/xlsx";
 import { toCsv, CSV_MIME } from "@/lib/export/csv";
-import { loadSocialContacts, parseCaptacionFilters, type SocialContactRow } from "@/lib/queries/social-contacts";
+import { loadSocialContacts, ownersOf, parseCaptacionFilters, type SocialContactRow } from "@/lib/queries/social-contacts";
 import { SOCIAL_TAG } from "@/lib/social/phrases";
 import { STAGE_LABELS } from "@/lib/labels";
 import { fmtPhone, todayLocal } from "@/lib/format";
@@ -37,7 +37,7 @@ const COLUMNS: Column<SocialContactRow>[] = [
   { header: "Último contacto", width: 16, value: (r) => dateTime(r.contact.last_contact_at) },
   { header: "Mensaje inicial", width: 44, value: (r) => r.lead?.first_message ?? null },
   { header: "Vacante", width: 28, value: (r) => r.vacancy },
-  { header: "Responsable", width: 24, value: (r) => [...new Set(r.apps.filter((a) => a.active && a.recruiter).map((a) => a.recruiter!))].join(", ") || "Sin asignar" },
+  { header: "Responsable", width: 24, value: (r) => ownersOf(r.apps).join(", ") || "Sin asignar" },
   { header: "Etapa", width: 18, value: (r) => (r.apps[0] ? STAGE_LABELS[r.apps[0].stage] : null) },
   { header: "Reparto automático", width: 22, value: (r) => (r.lead ? (LEAD_LABELS[r.lead.status] ?? r.lead.status) : null) },
   { header: "Detalle", width: 30, value: (r) => r.lead?.detail ?? null },

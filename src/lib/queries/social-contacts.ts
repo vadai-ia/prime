@@ -88,7 +88,17 @@ export type SocialContacts = {
   error: string | null;
 };
 
-const label = (p: { title: string; clients: { name: string } | null }) => `${p.title}${p.clients?.name ? ` · ${p.clients.name}` : ""}`;
+/**
+ * Quién lleva al contacto. "Sin asignar" es que no tiene vacante y/o asesor (Prime, 10 dic): si tiene
+ * postulaciones en proceso, cuentan solo esas; si todas están cerradas (contratado o descartado), cuenta
+ * el reclutador que tuvo, porque ya pasó por una vacante con asesor y no es un contacto por asignar.
+ */
+export function ownersOf(apps: OwnerApp[]): string[] {
+  const active = apps.filter((a) => a.active);
+  return [...new Set((active.length ? active : apps).filter((a) => a.recruiter).map((a) => a.recruiter!))];
+}
+
+const label = (p:{ title: string; clients: { name: string } | null }) => `${p.title}${p.clients?.name ? ` · ${p.clients.name}` : ""}`;
 const chunks = <T,>(list: T[]) => Array.from({ length: Math.ceil(list.length / 200) }, (_, i) => list.slice(i * 200, i * 200 + 200));
 
 // La búsqueda en vivo vuelve a pintar la página en cada pausa al escribir: la lista de Whaapy (hasta
@@ -187,7 +197,7 @@ export async function loadSocialContacts(supabase: Supabase, f: CaptacionFilters
       : lead?.profile_id
         ? (profileLabel.get(lead.profile_id) ?? null)
         : null;
-    return { contact, phone, apps, lead, vacancy, hasOwner: apps.some((a) => a.active && a.recruiter) };
+    return { contact, phone, apps, lead, vacancy, hasOwner: ownersOf(apps).length > 0 };
   });
   const ownedCount = all.filter((r) => r.hasOwner).length;
   const rows = f.assigned === "todos" ? all : all.filter((r) => (f.assigned === "con" ? r.hasOwner : !r.hasOwner));
