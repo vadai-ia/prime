@@ -20,3 +20,14 @@ export function searchDigits(search: string): string | null {
   const digits = search.replace(/\D/g, "");
   return digits.length >= 4 ? digits : null;
 }
+
+/**
+ * Número de WhatsApp (Whaapy) a E.164. Whaapy lo guarda sin "+" pero siempre con lada de país
+ * ("5214491234567", "12815551234"): leído como número local, uno de EE. UU. salía "no válido".
+ * Es la misma lectura que el webhook de mensajes, así que coincide con el teléfono del candidato.
+ */
+export function whatsappToE164(input: string | null | undefined): string | null {
+  const raw = input?.trim();
+  if (!raw) return null;
+  return toE164Mx(raw.startsWith("+") ? raw : `+${raw}`);
+}

@@ -1,6 +1,6 @@
 import "server-only";
 import type { createAdminClient } from "@/lib/supabase/admin";
-import { toE164Mx } from "@/lib/domain/phone";
+import { whatsappToE164 } from "@/lib/domain/phone";
 import { addContactTags, getContact, hasTag, searchContacts, type WhaapyContact } from "@/lib/integrations/whaapy";
 import { firstInbound } from "./leads";
 import { GENERIC_TAG, isGenericMessage, SOCIAL_TAG } from "./phrases";
@@ -44,7 +44,7 @@ async function rememberFirstMessage(admin: Admin, contact: WhaapyContact, first:
   if (hasTag(contact, SOCIAL_TAG)) return;
   await admin.from("social_leads").insert({
     whaapy_contact_id: contact.id,
-    phone_e164: toE164Mx(contact.phone_number),
+    phone_e164: whatsappToE164(contact.phone_number),
     contact_name: contact.name?.trim() || null,
     first_message: first.slice(0, 1000),
     status: "no_tag",

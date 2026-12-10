@@ -12,6 +12,7 @@ import { MOCK_CORE, MOCK_WRITE_ERROR } from "@/lib/mock";
 import { GENERIC_TAG, normalizePhrase, SOCIAL_TAG } from "@/lib/social/phrases";
 import { getContact, hasTag, renameContact, WhaapyError, whaapyEnabled } from "@/lib/integrations/whaapy";
 import { createCandidateFromBulk } from "./candidates";
+import { whatsappToE164 } from "@/lib/domain/phone";
 import { forgetSocialContactsCache } from "@/lib/queries/social-contacts";
 
 export type SocialPhraseState = { error?: string; ok?: boolean; message?: string } | undefined;
@@ -156,7 +157,8 @@ export async function assignSocialContact(_prev: SocialAssignState, formData: Fo
     profile_id: d.profile_id,
     source_channel: hasTag(contact, SOCIAL_TAG) ? "facebook" : "other",
     full_name: fullName,
-    phone: contact.phone_number,
+    // Ya con "+": Whaapy lo guarda sin él y el alta lo leería como número de México.
+    phone: whatsappToE164(contact.phone_number) ?? contact.phone_number,
     email: "",
     municipality: "",
     education_level: "",

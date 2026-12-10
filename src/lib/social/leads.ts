@@ -1,7 +1,7 @@
 import "server-only";
 import type { createAdminClient } from "@/lib/supabase/admin";
 import type { TablesInsert } from "@/lib/db/types";
-import { toE164Mx } from "@/lib/domain/phone";
+import { whatsappToE164 } from "@/lib/domain/phone";
 import { addContactTags, getContact, hasTag, listMessages } from "@/lib/integrations/whaapy";
 import { GENERIC_TAG, isGenericMessage, matchPhrase, matchTags, SOCIAL_TAG } from "./phrases";
 
@@ -79,7 +79,7 @@ export async function processSocialContact(admin: Admin, contactId: string, opts
   if (!found) return { status: "error", detail: `Whaapy no tiene el contacto ${contactId}` };
   let { contact } = found;
   const { conversationIds } = found;
-  const phone = toE164Mx(contact.phone_number);
+  const phone = whatsappToE164(contact.phone_number);
   const base = { whaapy_contact_id: contactId, phone_e164: phone, contact_name: contact.name?.trim() || null };
 
   if (!qualifies(contact)) {

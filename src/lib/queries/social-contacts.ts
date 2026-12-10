@@ -3,7 +3,7 @@ import type { createClient } from "@/lib/supabase/server";
 import type { Enums } from "@/lib/db/types";
 import { searchContacts, whaapyEnabled, WhaapyError, type ContactSearch, type WhaapyContact } from "@/lib/integrations/whaapy";
 import { SOCIAL_TAG } from "@/lib/social/phrases";
-import { searchDigits, toE164Mx } from "@/lib/domain/phone";
+import { searchDigits, whatsappToE164 } from "@/lib/domain/phone";
 import { utcIsoToZoned, zonedToUtcIso } from "@/lib/domain/time";
 import { addDays } from "@/lib/email/schedule";
 
@@ -148,7 +148,7 @@ export async function loadSocialContacts(supabase: Supabase, f: CaptacionFilters
   const userName = new Map((users ?? []).map((u) => [u.id, u.full_name || u.email]));
 
   const ids = contacts.map((c) => c.id);
-  const phones = [...new Set(contacts.map((c) => toE164Mx(c.phone_number)).filter((p): p is string => !!p))];
+  const phones = [...new Set(contacts.map((c) => whatsappToE164(c.phone_number)).filter((p): p is string => !!p))];
   const leadById = new Map<string, LeadInfo>();
   const byPhone = new Map<string, OwnerApp[]>();
   await Promise.all([
@@ -189,7 +189,7 @@ export async function loadSocialContacts(supabase: Supabase, f: CaptacionFilters
   }
 
   const all = contacts.map((contact): SocialContactRow => {
-    const phone = toE164Mx(contact.phone_number);
+    const phone = whatsappToE164(contact.phone_number);
     const apps = phone ? (byPhone.get(phone) ?? []) : [];
     const lead = leadById.get(contact.id);
     const vacancy = apps.length

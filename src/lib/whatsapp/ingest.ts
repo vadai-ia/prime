@@ -2,7 +2,7 @@ import "server-only";
 import { z } from "zod";
 import type { createAdminClient } from "@/lib/supabase/admin";
 import type { Enums, Tables } from "@/lib/db/types";
-import { toE164Mx } from "@/lib/domain/phone";
+import { whatsappToE164 } from "@/lib/domain/phone";
 import { enqueue } from "@/lib/queue/run";
 import { listMessages, setConversationAi, whaapyEnabled } from "@/lib/integrations/whaapy";
 
@@ -201,7 +201,7 @@ const MEDIA_PREVIEW: Partial<Record<MessageType, string>> = {
 
 async function onReceived(admin: Admin, raw: unknown, receivedAt: string): Promise<IngestResult> {
   const d = receivedSchema.parse(raw);
-  const phone = toE164Mx(d.message.from.startsWith("+") ? d.message.from : `+${d.message.from}`);
+  const phone = whatsappToE164(d.message.from);
   if (!phone) return { detail: `Número no válido: ${d.message.from}` };
 
   const conv = (await findConversation(admin, d.conversation_id, phone)) ?? (await openConversation(admin, d.conversation_id, phone));
@@ -291,7 +291,7 @@ async function onSent(admin: Admin, raw: unknown, receivedAt: string): Promise<I
     return { detail: "Mensaje propio confirmado" };
   }
 
-  const phone = d.to ? toE164Mx(d.to) : null;
+  const phone = whatsappToE164(d.to);
   const conv = await findConversation(admin, d.conversation_id, phone);
   if (!conv) return { detail: "Mensaje a un número sin conversación en Prime; no se guardó" };
 
@@ -373,7 +373,7 @@ async function onStatus(admin: Admin, raw: unknown, next: MessageStatus): Promis
 
 async function onConversation(admin: Admin, raw: unknown, event: string): Promise<IngestResult> {
   const d = conversationSchema.parse(raw);
-  const phone = d.phone_number ? toE164Mx(d.phone_number) : null;
+  const phone = whatsappToE164(d.phone_number);
   const conv = await findConversation(admin, d.conversation_id, phone);
   if (!conv) return { detail: "Conversación sin candidato en Prime; se ignora" };
 

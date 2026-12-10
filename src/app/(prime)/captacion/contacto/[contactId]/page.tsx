@@ -10,7 +10,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { alertErrorClass } from "@/components/ui/form";
 import { getContact, listMessages, whaapyEnabled, WhaapyError, type WhaapyContact, type WhaapyMessage } from "@/lib/integrations/whaapy";
 import { SOCIAL_TAG } from "@/lib/social/phrases";
-import { toE164Mx } from "@/lib/domain/phone";
+import { whatsappToE164 } from "@/lib/domain/phone";
 import { fmtDateTime, fmtDay, fmtPhone, fmtTime } from "@/lib/format";
 import { utcIsoToZoned } from "@/lib/domain/time";
 import { backHref } from "../../filters";
@@ -96,7 +96,7 @@ export default async function ContactConversationPage(props: { params: Promise<{
   }
 
   // ¿Ya está en Prime? Sus postulaciones con su responsable, y los reclutadores que se le pueden asignar.
-  const phone = toE164Mx(contact.phone_number);
+  const phone = whatsappToE164(contact.phone_number);
   const supabase = await createClient();
   const [{ data: candidate, error: candidateError }, teams, { data: vacancyRows }, loadRows, { data: users }, { data: lead }] = await Promise.all([
     phone
