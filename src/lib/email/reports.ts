@@ -31,9 +31,20 @@ const appUrl = () => process.env.NEXT_PUBLIC_APP_URL ?? "https://app.primehrinno
 // ---------------------------------------------------------------------------
 
 async function loadPipeline(admin: Admin): Promise<PipelineRow[]> {
-  const { data, error } = await admin.from("v_pipeline").select("*").order("stage_order").order("stage_changed_at", { ascending: false });
-  if (error) throw error;
-  return data;
+  // Por bloques: PostgREST corta en 1000 filas y lo cortado serían las etapas avanzadas.
+  const rows: PipelineRow[] = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await admin
+      .from("v_pipeline")
+      .select("*")
+      .order("stage_order")
+      .order("stage_changed_at", { ascending: false })
+      .order("application_id")
+      .range(from, from + 999);
+    if (error) throw error;
+    rows.push(...data);
+    if (data.length < 1000) return rows;
+  }
 }
 
 async function loadInterviews(admin: Admin): Promise<InterviewRow[]> {

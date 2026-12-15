@@ -199,3 +199,11 @@ Operación diaria ~95 %, portal ~90 %, tablero ~85 %, IA ~40 % (cv_score, profil
 - `applications.assigned_recruiter_id` es el responsable del postulante; el admin lo cambia en la ficha (`assignApplicationRecruiter`, `components/candidate/assigned-recruiter.tsx`).
 - Base hospedada con los archivos manuales **01 a 18** aplicados.
 - **Bloqueado por Prime:** lo de `junta.md`, Fireflies con API, número de WhatsApp y Meta, aviso de privacidad y consentimiento, PDF de Psicotest, CV reales, Excel histórico, logotipo, Grupo Huerta, Chela Chupas y `datos_errores.md`.
+
+## 15 dic (noche): columnas de la derecha vacías en Candidatos
+
+- Reporte de una reclutadora: ya no ve la columna con sus candidatos avanzados (entrevista con cliente, en espera de respuesta).
+- Causa probable: `listPipeline` pedía `v_pipeline` sin paginar y PostgREST corta en `max_rows = 1000`. Como viene ordenado por etapa, se perdían justo las etapas avanzadas en cuanto alguien veía más de 1000 postulaciones activas. Afectaba también al Tablero y al reporte por correo (`loadPipeline` en `src/lib/email/reports.ts`).
+- Arreglo: las dos lecturas piden por bloques de 1000 con `range()` y desempatan por `application_id`. No hace falta SQL.
+- Revisado en producción (solo lectura): a ella no le falta nada. Tiene 30 activas (26 Nuevo, 4 Entrevista Prime), sus 5 vacantes siguen asignadas, y de 19 que llegaron a Entrevista Prime, 15 las descartó ella misma entre el 8 y el 15 dic. Lo más probable es que la columna Contactado empujó Entrevista Prime fuera de la pantalla y hay que desplazarse a la derecha. El arreglo de paginación se queda como prevención (no era su causa).
+- Se agregaron flechas ← → arriba del Kanban (`kanban.tsx`) para recorrer las columnas; salen solo si el tablero no cabe y se apagan en cada extremo.

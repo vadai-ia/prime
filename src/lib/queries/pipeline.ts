@@ -47,7 +47,22 @@ export async function listPipeline(filters: PipelineFilters = {}): Promise<Pipel
   if (MOCK) return applyFilters(mock.pipelineRows, filters);
 
   const supabase = await createClient();
-  let query = supabase.from("v_pipeline").select("*").order("stage_order").order("stage_changed_at", { ascending: false });
+  // PostgREST corta en max_rows (1000). Como viene ordenado por etapa, lo cortado eran justo las
+  // columnas de la derecha (Entrevista cliente, Contratado): se pide por bloques hasta traer todo.
+  // application_id desempata para que las páginas no se encimen.
+  const rows: PipelineRow[] = [];
+  for (let from = 0; ; from += PAGE_SIZE) {
+    const { data, error } = await pipelineQuery(supabase, filters).range(from, from + PAGE_SIZE - 1);
+    if (error) throw error;
+    rows.push(...data);
+    if (data.length < PAGE_SIZE) return rows;
+  }
+}
+
+const PAGE_SIZE = 1000;
+
+function pipelineQuery(supabase: Awaited<ReturnType<typeof createClient>>, filters: PipelineFilters) {
+  let query = supabase.from("v_pipeline").select("*").order("stage_order").order("stage_changed_at", { ascending: false }).order("application_id");
   if (filters.profileId) query = query.eq("profile_id", filters.profileId);
   if (filters.clientId) query = query.eq("client_id", filters.clientId);
   if (filters.stage) query = query.eq("stage", filters.stage);
@@ -63,9 +78,7 @@ export async function listPipeline(filters: PipelineFilters = {}): Promise<Pipel
   }
   if (filters.ownerId === NO_OWNER) query = query.is("assigned_recruiter_id", null);
   else if (filters.ownerId) query = query.eq("assigned_recruiter_id", filters.ownerId);
-  const { data, error } = await query;
-  if (error) throw error;
-  return data;
+  return query;
 }
 
 export { countStages } from "@/lib/metrics";

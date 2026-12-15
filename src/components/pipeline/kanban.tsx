@@ -1,8 +1,8 @@
 "use client";
 
-import { useOptimistic, useState, useTransition, type DragEvent } from "react";
+import { useCallback, useEffect, useOptimistic, useRef, useState, useTransition, type DragEvent } from "react";
 import Link from "next/link";
-import { CalendarClock } from "lucide-react";
+import { CalendarClock, ChevronLeft, ChevronRight } from "lucide-react";
 import { setStage } from "@/actions/applications";
 import {
   CHANNEL_LABELS,
@@ -46,6 +46,20 @@ export function Kanban({ rows, onlyStage, showOwner = false }: { rows: PipelineR
   const [error, setError] = useState<string | null>(null);
   // Hoy en la zona de México, para "Hoy"/"Mañana" en la entrevista de cada tarjeta.
   const [today] = useState(() => dayIndex(new Date()));
+  // Flechas para recorrer las columnas: la barra horizontal queda al fondo del tablero y no se ve.
+  const scroller = useRef<HTMLDivElement>(null);
+  const [edges, setEdges] = useState({ left: false, right: false });
+  const updateEdges = useCallback(() => {
+    const el = scroller.current;
+    if (!el) return;
+    setEdges({ left: el.scrollLeft > 4, right: el.scrollLeft + el.clientWidth < el.scrollWidth - 4 });
+  }, []);
+  useEffect(() => {
+    updateEdges();
+    window.addEventListener("resize", updateEdges);
+    return () => window.removeEventListener("resize", updateEdges);
+  }, [updateEdges, stages.length]);
+  const scrollBy = (dir: -1 | 1) => scroller.current?.scrollBy({ left: dir * COLUMN_STEP, behavior: "smooth" });
 
   function drop(e: DragEvent, to: Stage) {
     e.preventDefault();
@@ -92,7 +106,30 @@ export function Kanban({ rows, onlyStage, showOwner = false }: { rows: PipelineR
           No se pudo mover: {error}
         </p>
       )}
-      <div className="flex gap-3 overflow-x-auto pb-4">
+      {(edges.left || edges.right) && (
+        <div className="mb-2 flex items-center justify-end gap-2">
+          <span className="text-xs text-ink-muted">{edges.right ? "Hay más etapas a la derecha" : "Hay etapas a la izquierda"}</span>
+          <button
+            type="button"
+            onClick={() => scrollBy(-1)}
+            disabled={!edges.left}
+            aria-label="Ver etapas anteriores"
+            className="rounded-lg border border-line bg-surface p-1.5 text-ink-muted transition hover:border-leaf hover:text-forest disabled:opacity-40 disabled:hover:border-line disabled:hover:text-ink-muted"
+          >
+            <ChevronLeft className="h-4 w-4" aria-hidden />
+          </button>
+          <button
+            type="button"
+            onClick={() => scrollBy(1)}
+            disabled={!edges.right}
+            aria-label="Ver etapas siguientes"
+            className="rounded-lg border border-line bg-surface p-1.5 text-ink-muted transition hover:border-leaf hover:text-forest disabled:opacity-40 disabled:hover:border-line disabled:hover:text-ink-muted"
+          >
+            <ChevronRight className="h-4 w-4" aria-hidden />
+          </button>
+        </div>
+      )}
+      <div ref={scroller} onScroll={updateEdges} className="flex gap-3 overflow-x-auto pb-4">
         {stages.map((stage) => {
           const cards = board.filter((r) => r.stage === stage);
           const target = dragging !== null && dragging.from !== stage && stage !== "hired";
@@ -146,6 +183,9 @@ export function Kanban({ rows, onlyStage, showOwner = false }: { rows: PipelineR
     </div>
   );
 }
+
+/** Lo que avanza cada flecha: dos columnas (w-64 + gap-3). */
+const COLUMN_STEP = 2 * (256 + 12);
 
 const LIVE = new Set(["scheduled", "confirmed"]);
 
