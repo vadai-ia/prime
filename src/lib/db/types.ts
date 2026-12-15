@@ -2800,6 +2800,23 @@ export type Database = {
         }
         Relationships: []
       }
+      v_notifications: {
+        Row: {
+          body: string | null
+          candidate_id: string | null
+          candidate_name: string | null
+          created_at: string | null
+          entity_id: string | null
+          entity_type: string | null
+          href: string | null
+          id: string | null
+          kind: Database["public"]["Enums"]["notification_kind"] | null
+          read_at: string | null
+          title: string | null
+          user_id: string | null
+        }
+        Relationships: []
+      }
       v_pipeline: {
         Row: {
           age_reported: number | null

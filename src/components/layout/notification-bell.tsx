@@ -1,28 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useState, useTransition } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Bell } from "lucide-react";
 import { fetchMyNotifications, markNotificationsRead } from "@/actions/notifications";
 import { createClient } from "@/lib/supabase/client";
 import { timeAgo } from "@/lib/format";
+import { NOTIFICATION_DOT as KIND_DOT } from "@/lib/labels";
 import type { NotificationRow } from "@/lib/queries/notifications";
-
-const KIND_DOT: Record<NotificationRow["kind"], string> = {
-  client_decision: "bg-leaf",
-  candidate_hired: "bg-forest",
-  prefilter_exception: "bg-amber",
-  document_received: "bg-info",
-  interview_analyzed: "bg-info",
-  psych_parsed: "bg-info",
-  task_failed: "bg-danger",
-  followup_due: "bg-amber",
-  candidate_assigned: "bg-leaf",
-  interview_scheduled: "bg-info",
-  blacklist_attempt: "bg-danger",
-  wa_message: "bg-forest",
-  other: "bg-ink-faint",
-};
 
 /** Respaldo de Realtime: cada cuánto se vuelve a preguntar por avisos nuevos. */
 const POLL_MS = 60_000;
@@ -135,6 +121,9 @@ export function NotificationBell({ items: initialItems, unread: initialUnread, u
                 ))}
               </ul>
             )}
+            <Link href="/notificaciones" onClick={() => setOpen(false)} className="block border-t border-line px-4 py-2.5 text-center text-xs font-medium text-forest hover:bg-canvas">
+              Ver todas
+            </Link>
           </div>
         </>
       )}

@@ -7,6 +7,13 @@ Escrito el 29 de octubre de 2026; actualizado el **18 de noviembre**. **Léelo p
 
 > Lista de pendientes al día: **`importante.md`**.
 
+## 14 dic: historial de notificaciones (sin commit, sin aplicar en producción)
+
+- Pedido de Prime: apartado "Notificaciones" en el menú (plan §12.33). Reclutador: sus avisos con filtro por periodo y por candidato. Admin: además elige de quién verlos (por omisión los suyos; los ajenos solo lectura). "Ver todas" en la campana.
+- Migración 0043: el admin lee todas las notificaciones y vista `v_notifications` con el candidato. **Correr `supabase/manual/28_historial_notificaciones.sql` antes de desplegar.**
+- Pendiente de Prime, sin empezar: mensaje de seguimiento al cancelar y aviso al reclutador cuando el candidato confirma o cancela. Se decidió detectarlo por la respuesta del candidato a la invitación de Outlook (aceptar/rechazar, leída con Graph), no con botones de WhatsApp; solo sirve si el candidato dio correo y se agendó con Outlook conectado.
+- Typecheck, eslint, `db:rls-lite` y build pasan.
+
 ## 3 dic: subir descriptivo en Editar vacante e IA de Whaapy (push hecho por el usuario; falta probar en producción)
 
 - **Probar ya desplegado:** (1) mandar un texto desde la ficha y ver que la tarjeta "IA de Whaapy" pase a Apagada; si dice "Enviado, pero no se pudo apagar la IA…", a la llave le falta `conversations:write`. (2) Botón Encender/Apagar IA. (3) Una plantilla no debe apagarla. (4) Subir un descriptivo real en Editar vacante → paso 2. El usuario tiene un prompt completo para pegar en Whaapy → Agente IA (horarios fijos, sin inventar datos).

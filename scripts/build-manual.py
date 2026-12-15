@@ -1085,6 +1085,50 @@ order by orden;
 """
 
 
+HEAD_28 = """-- Prime HR · migración 0043 para pegar en el SQL Editor (después de 27_*.sql).
+-- Historial de notificaciones: el admin puede leer las de todos (para filtrar por reclutador) y la
+-- vista v_notifications agrega el candidato de cada aviso. Marcar como leídas sigue siendo de cada quien.
+--
+-- Correr ANTES de desplegar el código nuevo: la página Notificaciones ya lee v_notifications.
+-- SE PUEDE CORRER MÁS DE UNA VEZ y no toca datos. Al final sale un checklist: debe decir "ok".
+--
+-- Generado por scripts/build-manual.py a partir de supabase/migrations/0043.
+
+begin;
+
+"""
+
+TAIL_28 = """
+create schema if not exists supabase_migrations;
+create table if not exists supabase_migrations.schema_migrations (version text not null primary key, statements text[], name text);
+insert into supabase_migrations.schema_migrations (version, name) values
+  ('0043', 'notifications_history')
+on conflict (version) do nothing;
+
+commit;
+
+-- ---------------------------------------------------------------------------
+-- Checklist: todas las filas deben decir "ok". Si alguna dice FALTA, mándame la tabla.
+-- ---------------------------------------------------------------------------
+with
+  checks (orden, objeto, ok) as (
+    values
+      (1, 'el admin lee todas las notificaciones (notifications_select_admin)',
+          exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'notifications' and policyname = 'notifications_select_admin')),
+      (2, 'marcar como leídas sigue siendo solo propio',
+          (select count(*) from pg_policies where schemaname = 'public' and tablename = 'notifications' and cmd = 'UPDATE') = 1
+          and exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'notifications' and policyname = 'notifications_update_own')),
+      (3, 'vista v_notifications (security_invoker)',
+          exists (select 1 from pg_class c join pg_namespace n on n.oid = c.relnamespace
+                  where n.nspname = 'public' and c.relname = 'v_notifications' and c.relkind = 'v'
+                    and coalesce(c.reloptions, '{}') @> array['security_invoker=true']))
+  )
+select orden, objeto, case when ok then 'ok' else 'FALTA' end as estado
+from checks
+order by orden;
+"""
+
+
 HEAD_27 = """-- Prime HR · migraciones 0040, 0041 y 0042 para pegar en el SQL Editor (después de 26_*.sql).
 -- Aviso en la campana cuando un candidato escribe por WhatsApp: le llega a su reclutador responsable
 -- (notify_wa_inbound). Varios mensajes seguidos actualizan el mismo aviso sin leer. La campana se
@@ -1301,6 +1345,13 @@ TARGETS = [
         "tail": TAIL_27,
         "expected": {},
         "separate": True,
+    },
+    {
+        "out": "28_historial_notificaciones.sql",
+        "migrations": ["0043_notifications_history.sql"],
+        "head": HEAD_28,
+        "tail": TAIL_28,
+        "expected": {"policy": 1},
     },
 ]
 

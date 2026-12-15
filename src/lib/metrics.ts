@@ -28,6 +28,17 @@ export function dayIndex(iso: string | Date): number {
   return Date.UTC(y, m - 1, d) / 864e5;
 }
 
+const OFFSET_NAME = new Intl.DateTimeFormat("en-US", { timeZone: TZ, timeZoneName: "longOffset" });
+
+/** Instante (ISO, UTC) en que empieza el día `idx` en la zona de la app, para filtrar `timestamptz` en la base. */
+export function dayStartIso(idx: number): string {
+  const utcMidnight = idx * 864e5;
+  const name = OFFSET_NAME.formatToParts(new Date(utcMidnight + 12 * 36e5)).find((p) => p.type === "timeZoneName")?.value ?? "GMT";
+  const m = /GMT([+-])(\d{1,2})(?::?(\d{2}))?/.exec(name);
+  const offsetMs = m ? (m[1] === "-" ? -1 : 1) * (Number(m[2]) * 60 + Number(m[3] ?? 0)) * 6e4 : 0;
+  return new Date(utcMidnight - offsetMs).toISOString();
+}
+
 /** Mediodía UTC del día: cae en el mismo día calendario en México, sirve para formatear etiquetas. */
 export const dayToIso = (idx: number) => new Date(idx * 864e5 + 12 * 36e5).toISOString();
 

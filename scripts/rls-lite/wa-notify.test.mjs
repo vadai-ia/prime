@@ -54,7 +54,7 @@ const readAs = (user) => as(db, user, () => q(`select user_id from public.notifi
 const seenByA = await readAs(A);
 check("A lee sus avisos", seenByA.length > 0 && seenByA.every((r) => r.user_id === A.id), JSON.stringify(seenByA));
 check("B no lee los avisos de A", (await readAs(B)).every((r) => r.user_id === B.id));
-check("ni el admin lee los avisos de A", (await readAs(admin)).every((r) => r.user_id === admin.id));
+// El admin sí los lee desde 0043 (historial por reclutador); ver notifications-history.test.mjs.
 const stolen = await as(db, B, () => q(`update public.notifications set read_at = now() where user_id = $1 returning id`, [A.id]));
 check("B no puede marcar como leídos los de A", stolen.length === 0, String(stolen.length));
 

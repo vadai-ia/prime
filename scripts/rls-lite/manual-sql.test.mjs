@@ -465,5 +465,16 @@ if (OLD && existsSync(OLD)) {
   check("X · 27 por segunda vez sigue completo", allOk(await runManual(db, MANUAL_27), 3));
 }
 
+// --- Y. 28 (historial de notificaciones): sobre la base con todo lo anterior, dos veces, sin tocar datos
+{
+  const db = await boot({ upTo: "0042" });
+  const MANUAL_28 = readFileSync(new URL("../../supabase/manual/28_historial_notificaciones.sql", import.meta.url), "utf8");
+  const first = await runManual(db, MANUAL_28);
+  check("Y · 28: checklist completo", allOk(first, 3), missing(first));
+  const again = await errorOf(() => runManual(db, MANUAL_28));
+  check("Y · 28 por segunda vez no falla", !again, again ?? "");
+  check("Y · 28 por segunda vez sigue completo", allOk(await runManual(db, MANUAL_28), 3));
+}
+
 console.log(failed() === 0 ? "\nTodas las verificaciones pasaron." : `\n${failed()} verificaciones fallaron.`);
 process.exit(failed() === 0 ? 0 : 1);

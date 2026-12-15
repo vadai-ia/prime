@@ -361,3 +361,20 @@ export const PROFILE_EDIT_SECTION_LABELS: Record<string, string> = {
   prefilter_questions: "Preguntas del prefiltro",
   psych_minimums: "Mínimos psicométricos",
 };
+
+/** Color del punto de cada tipo de aviso (campana e historial de Notificaciones). */
+export const NOTIFICATION_DOT: Record<Enums<"notification_kind">, string> = {
+  client_decision: "bg-leaf",
+  candidate_hired: "bg-forest",
+  prefilter_exception: "bg-amber",
+  document_received: "bg-info",
+  interview_analyzed: "bg-info",
+  psych_parsed: "bg-info",
+  task_failed: "bg-danger",
+  followup_due: "bg-amber",
+  candidate_assigned: "bg-leaf",
+  interview_scheduled: "bg-info",
+  blacklist_attempt: "bg-danger",
+  wa_message: "bg-forest",
+  other: "bg-ink-faint",
+};

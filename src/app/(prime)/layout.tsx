@@ -14,6 +14,7 @@ const NAV = [
   { href: "/candidatos", label: "Candidatos" },
   { href: "/entrevistas", label: "Entrevistas" },
   { href: "/reportes", label: "Reportes" },
+  { href: "/notificaciones", label: "Notificaciones" },
 ];
 
 /**

@@ -1034,3 +1034,15 @@ Pedido por el usuario el 7 dic: un apartado solo para admin, "Captación redes s
   - **Filtro por tag (8 dic 2026):** botones con todos los tags de Whaapy y su conteo (`GET /contacts/v1/tags`), además del select; `?contactos=<tag>` acepta cualquier tag (por omisión `fb`). Los tags `msg_*` se pusieron a mano el 8 dic a los 238 contactos que ya habían llegado, según su primer mensaje (`MESSAGE_TAG_LABELS` muestra el mensaje en vez del nombre).
   - **Exportar (8 dic 2026):** "Descargar Excel" y "Descargar CSV" en Contactos, con los filtros de la pantalla (`/captacion/exportar?formato=xlsx|csv`, misma carga que la pantalla en `src/lib/queries/social-contacts.ts`). Solo admin, con `log_audit('export')` (`entity_type = social_contacts`).
   - **Conversación** (`/captacion/contacto/[id]`): mensajes leídos de Whaapy (solo lectura), sus postulaciones con selector de responsable y "Dar de alta y asignar" (vacante → reclutadores que la trabajan con su carga en proceso, el de menos sugerido; acción `assignSocialContact`, que pasa por `createCandidateFromBulk`). "Volver" conserva filtros.
+
+### 12.33 Historial de notificaciones, migración 0043 (14 de diciembre de 2026)
+
+Pedido de Prime (14 dic): ver todo el historial de notificaciones y filtrarlo por días.
+
+- **Menú:** "Notificaciones" (`/notificaciones`) para admin y reclutador; la campana lleva "Ver todas" al pie. La campana no cambia (últimos 12 avisos propios).
+- **Reclutador:** solo sus avisos. Filtros: periodo (el mismo `DateRangePicker` del Tablero; por omisión últimos 30 días) y candidato (búsqueda por nombre, `q`). Abrir un aviso lo marca como leído, como en la campana; "Marcar todas como leídas".
+- **Admin:** además, selector "de quién" (`de`): por omisión **sus propios** avisos (decidido con el usuario: así no se mezcla el mismo aviso repetido para él y para el responsable); al elegir a otra persona del staff ve los de ella **solo lectura**, con la hora en que los leyó. No puede marcarlos: le quitaría al reclutador sus avisos sin leer.
+- **Base** (`supabase/migrations/0043_notifications_history.sql`, archivo `supabase/manual/28_historial_notificaciones.sql`): política `notifications_select_admin` (el admin lee todas; actualizar sigue siendo solo propio con `notifications_update_own` y `mark_notifications_read`). La campana y su Realtime filtran por `user_id`, así que al admin no le llegan avisos ajenos. Vista `v_notifications` (`security_invoker`) con `candidate_id` y `candidate_name` cuando el aviso apunta a una postulación; hereda RLS: si el reclutador ya no tiene acceso a esa postulación, sale sin candidato.
+- Paginado de 50 (`HISTORY_PAGE_SIZE`). El periodo se convierte a instantes con `dayStartIso` (`src/lib/metrics.ts`, zona `APP_TIMEZONE`).
+- Los avisos de WhatsApp siguen siendo uno sin leer por postulación que se actualiza (0041): el historial muestra uno por cada vez que se leyó, no uno por mensaje.
+- Pruebas: `scripts/rls-lite/notifications-history.test.mjs` y caso Y de `manual-sql.test.mjs`.
