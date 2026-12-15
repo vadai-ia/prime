@@ -1052,6 +1052,10 @@ export type Database = {
           application_id: string
           calendar_event_id: string | null
           calendar_owner_id: string | null
+          candidate_response: string | null
+          candidate_response_at: string | null
+          proposed_end_at: string | null
+          proposed_start_at: string | null
           client_interviewer_name: string | null
           created_at: string
           duration_min: number
@@ -1076,6 +1080,10 @@ export type Database = {
           application_id: string
           calendar_event_id?: string | null
           calendar_owner_id?: string | null
+          candidate_response?: string | null
+          candidate_response_at?: string | null
+          proposed_end_at?: string | null
+          proposed_start_at?: string | null
           client_interviewer_name?: string | null
           created_at?: string
           duration_min?: number
@@ -1100,6 +1108,10 @@ export type Database = {
           application_id?: string
           calendar_event_id?: string | null
           calendar_owner_id?: string | null
+          candidate_response?: string | null
+          candidate_response_at?: string | null
+          proposed_end_at?: string | null
+          proposed_start_at?: string | null
           client_interviewer_name?: string | null
           created_at?: string
           duration_min?: number
@@ -1602,6 +1614,38 @@ export type Database = {
           },
         ]
       }
+      message_templates: {
+        Row: {
+          body: string
+          key: string
+          subject: string
+          updated_at: string
+          updated_by: string | null
+        }
+        Insert: {
+          body: string
+          key: string
+          subject: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          body?: string
+          key?: string
+          subject?: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "message_templates_updated_by_fkey"
+            columns: ["updated_by"]
+            isOneToOne: false
+            referencedRelation: "users"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       notifications: {
         Row: {
           body: string | null
@@ -1644,6 +1688,41 @@ export type Database = {
             foreignKeyName: "notifications_user_id_fkey"
             columns: ["user_id"]
             isOneToOne: false
+            referencedRelation: "users"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      outlook_subscriptions: {
+        Row: {
+          client_state: string
+          created_at: string
+          expires_at: string
+          subscription_id: string
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          client_state: string
+          created_at?: string
+          expires_at: string
+          subscription_id: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          client_state?: string
+          created_at?: string
+          expires_at?: string
+          subscription_id?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "outlook_subscriptions_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: true
             referencedRelation: "users"
             referencedColumns: ["id"]
           },
@@ -3289,6 +3368,15 @@ export type Database = {
         }
         Returns: number
       }
+      notify_interview_response: {
+        Args: {
+          p_body?: string
+          p_interview_id: string
+          p_kind: Database["public"]["Enums"]["notification_kind"]
+          p_title: string
+        }
+        Returns: number
+      }
       notify_wa_inbound: {
         Args: { p_candidate_id: string; p_preview?: string }
         Returns: number
@@ -3433,6 +3521,7 @@ export type Database = {
       ai_run_status: "ok" | "error" | "refusal"
       application_stage:
         | "new"
+        | "contacted"
         | "prefilter"
         | "cv_review"
         | "prime_interview"
@@ -3509,6 +3598,9 @@ export type Database = {
         | "interview_scheduled"
         | "blacklist_attempt"
         | "wa_message"
+        | "interview_accepted"
+        | "interview_declined"
+        | "interview_proposed"
       prefilter_status:
         | "pending"
         | "in_progress"
@@ -3707,6 +3799,7 @@ export const Constants = {
       ai_run_status: ["ok", "error", "refusal"],
       application_stage: [
         "new",
+        "contacted",
         "prefilter",
         "cv_review",
         "prime_interview",
@@ -3783,6 +3876,9 @@ export const Constants = {
         "interview_scheduled",
         "blacklist_attempt",
         "wa_message",
+        "interview_accepted",
+        "interview_declined",
+        "interview_proposed",
       ],
       prefilter_status: [
         "pending",

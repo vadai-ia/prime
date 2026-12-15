@@ -18,6 +18,10 @@ import {
 import { runDailyClient, runDailyInternal, runWeeklyClient } from "@/lib/email/reports";
 import { fetchInterviewTranscript, sweepTeamsTranscripts } from "@/lib/teams/transcripts";
 import { sendInterviewConfirmation } from "@/lib/interviews/confirmation";
+import { processInterviewResponse, sendInterviewResponseEmail, sweepInterviewResponses } from "@/lib/interviews/responses";
+import { ensureAllSubscriptions, ensureSubscription } from "@/lib/integrations/outlook-subscriptions";
+import { MicrosoftGraphError } from "@/lib/integrations/microsoft-graph";
+import { sendDiscardEmail } from "@/lib/email/discard";
 import { enqueueOnce } from "@/lib/whatsapp/system-send";
 import { processSocialContact } from "@/lib/social/leads";
 import { tagGenericContacts } from "@/lib/social/generic";
@@ -197,6 +201,64 @@ export const HANDLERS = {
     payload: z.object({ interview_id: z.string().uuid() }),
     maxAttempts: 3,
     run: ({ interview_id }, admin) => sendInterviewConfirmation(admin, interview_id),
+  }),
+
+  /**
+   * Respuesta del candidato a la invitación de Outlook (plan §12.34): aceptó, rechazó o propuso otra
+   * hora. La encola el webhook de Microsoft cuando cambia el evento de una entrevista.
+   */
+  interview_response: handler({
+    label: "Outlook: respuesta del candidato",
+    payload: z.object({ interview_id: z.string().uuid() }),
+    maxAttempts: 3,
+    run: ({ interview_id }, admin) => processInterviewResponse(admin, interview_id),
+  }),
+
+  /** Correo al reclutador: el candidato rechazó la entrevista o propuso otra hora. Sale de reportes@. */
+  interview_response_email: handler({
+    label: "Correo: respuesta del candidato",
+    payload: z.object({ interview_id: z.string().uuid(), kind: z.enum(["declined", "proposed"]) }),
+    maxAttempts: 3,
+    run: ({ interview_id, kind }, admin) => sendInterviewResponseEmail(admin, interview_id, kind),
+  }),
+
+  /** Crea o renueva la suscripción de Graph de un usuario. La encolan conectar Outlook y el webhook. */
+  outlook_subscription: handler({
+    label: "Outlook: suscripción al calendario",
+    payload: z.object({ user_id: z.string().uuid() }),
+    maxAttempts: 3,
+    async run({ user_id }, admin) {
+      try {
+        return { ok: true, detail: await ensureSubscription(admin, user_id) };
+      } catch (e) {
+        const permanent = e instanceof MicrosoftGraphError && (e.status === 401 || e.status === 403);
+        return { ok: false, error: e instanceof Error ? e.message : String(e), retry: !permanent };
+      }
+    },
+  }),
+
+  /**
+   * Barrido diario (8:00): renueva las suscripciones de Graph (vencen en ~3 días) y revisa las respuestas
+   * de las entrevistas próximas, por si algún aviso del webhook no llegó.
+   */
+  outlook_sync: handler({
+    label: "Outlook: suscripciones y respuestas",
+    payload: z.object({}).passthrough(),
+    async run(_payload, admin) {
+      const subs = await ensureAllSubscriptions(admin);
+      const r = await sweepInterviewResponses(admin);
+      const detail = `suscripciones ${subs.ok} · revisadas ${r.checked} · con cambio ${r.changed} · fallaron ${r.failed} · faltan ${r.pending}`;
+      if (subs.failed.length) return { ok: false, error: `${detail}. Suscripciones que fallaron: ${subs.failed.join("; ")}`, retry: false };
+      return { ok: true, detail };
+    },
+  }),
+
+  /** Correo de descarte al candidato con el texto general (Configuración → Mensajes). Lo encola setStage. */
+  email_discard: handler({
+    label: "Correo: aviso de descarte",
+    payload: z.object({ application_id: z.string().uuid(), discarded_at: z.string() }),
+    maxAttempts: 3,
+    run: ({ application_id, discarded_at }, admin) => sendDiscardEmail(admin, application_id, discarded_at),
   }),
 
   /** Barrido diario (8:00): busca la transcripción de las entrevistas de los últimos 3 días. */

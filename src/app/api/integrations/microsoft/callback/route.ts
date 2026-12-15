@@ -1,7 +1,9 @@
-import { NextResponse, type NextRequest } from "next/server";
+import { after, NextResponse, type NextRequest } from "next/server";
 import { getSession } from "@/lib/dal";
 import { isStaff } from "@/lib/auth/roles";
 import { createClient } from "@/lib/supabase/server";
+import { enqueue, runTaskNow } from "@/lib/queue/run";
+import { subscriptionsEnabled } from "@/lib/integrations/outlook-subscriptions";
 import { exchangeCode, fetchAccountEmail, integrationColumns, MicrosoftGraphError, microsoftEnabled, OAUTH_COOKIE, redirectUri } from "@/lib/integrations/microsoft-graph";
 
 /**
@@ -36,6 +38,15 @@ export async function GET(request: NextRequest) {
       .from("user_integrations")
       .upsert({ user_id: session.userId, ...integrationColumns(tokens, email) }, { onConflict: "user_id,provider" });
     if (error) return back("error");
+    // Suscripción a su calendario, para enterarse de las respuestas de los candidatos (plan §12.34).
+    // Va por la cola: si Microsoft falla, el barrido diario la vuelve a intentar.
+    if (subscriptionsEnabled()) {
+      const taskId = await enqueue("outlook_subscription", { user_id: session.userId }, { dedupeKey: `outlook_subscription:${session.userId}` }).catch((e) => {
+        console.error("[microsoft] encolar suscripción", e);
+        return null;
+      });
+      if (taskId) after(() => runTaskNow(taskId).then(() => undefined, (e) => console.error("[microsoft] suscripción", e)));
+    }
   } catch (e) {
     console.error("[microsoft] callback", e instanceof MicrosoftGraphError ? e.message : e);
     return back("error");

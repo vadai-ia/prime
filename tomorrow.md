@@ -7,6 +7,19 @@ Escrito el 29 de octubre de 2026; actualizado el **18 de noviembre**. **Léelo p
 
 > Lista de pendientes al día: **`importante.md`**.
 
+## 15 dic (tarde): etapa Contactado y arreglo de /notificaciones (sin commit)
+
+- Etapa `contacted` entre Nuevo y Prefiltro (0046, plan §12.35): columna propia en el tablero de Candidatos. **Correr `supabase/manual/30_etapa_contactado.sql` antes de desplegar.**
+- `/notificaciones` tronaba (probable: falta `v_notifications` porque no se ha corrido el 28). Ahora no truena y avisa; igual hay que correr el 28.
+
+## 15 dic: respuesta del candidato en Outlook y correo de descarte (sin commit, sin aplicar en producción)
+
+- Pedido del usuario: avisar si el candidato confirma o cancela, proponer reagendar si pospone, y descarte por correo con texto general editable (plan §12.34).
+- Suscripción de Graph al calendario de cada reclutador → `/api/webhooks/microsoft` → `interview_response`: aceptó = Confirmada + campana; rechazó = Cancelada (también en Outlook) + campana + correo; propuso hora = campana + correo + botón "Reagendar a esa hora" en la ficha. Renovación y respaldo en `outlook_sync` (8:00). Eventos nuevos con `allowNewTimeProposals: true`.
+- Descarte: casilla "Avisar por correo" en la ficha (marcada); texto en Configuración → Mensajes (solo admin), con `{nombre}` y `{vacante}`. Correos desde `reportes@`.
+- Migraciones 0044 y 0045. **Correr `supabase/manual/29_respuestas_outlook_correo_descarte.sql` antes de desplegar.** Nunca probado contra Microsoft real.
+- Typecheck, eslint, `db:rls-lite` y build pasan.
+
 ## 14 dic: historial de notificaciones (sin commit, sin aplicar en producción)
 
 - Pedido de Prime: apartado "Notificaciones" en el menú (plan §12.33). Reclutador: sus avisos con filtro por periodo y por candidato. Admin: además elige de quién verlos (por omisión los suyos; los ajenos solo lectura). "Ver todas" en la campana.

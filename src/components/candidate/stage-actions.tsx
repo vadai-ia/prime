@@ -8,7 +8,19 @@ import { inputClass, labelClass } from "@/components/ui/form";
 import { LeaveHiredDialog } from "./leave-hired-dialog";
 import { HireConfirmDialog } from "./hire-confirm-dialog";
 
-export function StageActions({ applicationId, stage, discardedFrom, name }: { applicationId: string; stage: Stage; discardedFrom: Stage | null; name: string }) {
+export function StageActions({
+  applicationId,
+  stage,
+  discardedFrom,
+  name,
+  candidateEmail,
+}: {
+  applicationId: string;
+  stage: Stage;
+  discardedFrom: Stage | null;
+  name: string;
+  candidateEmail: string | null;
+}) {
   const [state, action, pending] = useActionState(setStage, undefined);
   const [discarding, setDiscarding] = useState(false);
   const [cancelling, setCancelling] = useState(false);
@@ -118,8 +130,19 @@ export function StageActions({ applicationId, stage, discardedFrom, name }: { ap
           </label>
           <label className={`${labelClass} mt-3`}>
             Detalle
-            <textarea name="reason" rows={3} maxLength={500} placeholder="Qué se le dice al candidato y por qué" className={inputClass} />
+            <textarea name="reason" rows={3} maxLength={500} placeholder="Nota interna: no se le manda al candidato" className={inputClass} />
           </label>
+          {candidateEmail ? (
+            <label className="mt-3 flex items-start gap-2 text-sm text-ink">
+              <input type="checkbox" name="notifyEmail" defaultChecked className="mt-0.5" />
+              <span>
+                Avisar por correo a <span className="break-all font-medium">{candidateEmail}</span>
+                <span className="block text-xs text-ink-faint">Sale el mensaje general de descarte (lo edita un admin en Configuración → Mensajes).</span>
+              </span>
+            </label>
+          ) : (
+            <p className="mt-3 text-xs text-ink-faint">Sin correo registrado: no se le avisa por correo.</p>
+          )}
           <div className="mt-3 flex justify-end gap-2">
             <Button type="button" variant="ghost" onClick={() => setDiscarding(false)}>
               Cancelar
@@ -137,6 +160,11 @@ export function StageActions({ applicationId, stage, discardedFrom, name }: { ap
         </p>
       )}
       {state?.ok && <p className="rounded-lg bg-mint px-3 py-2 text-xs text-forest">Etapa actualizada.</p>}
+      {state?.warning && (
+        <p role="status" className="max-w-sm rounded-lg bg-amber-soft px-3 py-2 text-right text-xs text-amber">
+          {state.warning}
+        </p>
+      )}
     </div>
   );
 }

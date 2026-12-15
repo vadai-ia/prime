@@ -32,6 +32,7 @@ const TZ = process.env.APP_TIMEZONE ?? "America/Mexico_City";
 
 const SEGMENT_CLASS: Record<Stage, string> = {
   new: "bg-ink-faint",
+  contacted: "bg-info/30",
   prefilter: "bg-info/60",
   cv_review: "bg-info",
   prime_interview: "bg-amber/60",

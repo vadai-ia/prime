@@ -125,7 +125,7 @@ function Button({ href, children }: { href: string; children: ReactNode }) {
 }
 
 const SHORT: Partial<Record<Stage, string>> = { new: "Nuevos", prefilter: "Prefiltro", cv_review: "CV", prime_interview: "Entrev.", psychometric: "Psico", documents: "Exped.", client_interview: "Cliente", hired: "Contr." };
-const TABLE_STAGES: Stage[] = ["new", "prefilter", "cv_review", "prime_interview", "psychometric", "documents", "client_interview", "hired"];
+const TABLE_STAGES: Stage[] = ["new", "contacted", "prefilter", "cv_review", "prime_interview", "psychometric", "documents", "client_interview", "hired"];
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 const firstName = (name: string | null | undefined) => (name ?? "").trim().split(/\s+/)[0] ?? "";
 

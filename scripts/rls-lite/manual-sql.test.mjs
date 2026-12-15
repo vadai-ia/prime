@@ -476,5 +476,30 @@ if (OLD && existsSync(OLD)) {
   check("Y · 28 por segunda vez sigue completo", allOk(await runManual(db, MANUAL_28), 3));
 }
 
+// --- Z. 29 (respuestas de Outlook y correo de descarte): sobre la base con todo lo anterior, dos veces, sin tocar datos
+{
+  const db = await boot({ upTo: "0043" });
+  const MANUAL_29 = readFileSync(new URL("../../supabase/manual/29_respuestas_outlook_correo_descarte.sql", import.meta.url), "utf8");
+  const first = await runManual(db, MANUAL_29);
+  check("Z · 29: checklist completo", allOk(first, 5), missing(first));
+  await db.exec(`update public.message_templates set body = 'Texto editado {nombre}' where key = 'discard_email'`);
+  const again = await errorOf(() => runManual(db, MANUAL_29));
+  check("Z · 29 por segunda vez no falla", !again, again ?? "");
+  check("Z · 29 por segunda vez sigue completo", allOk(await runManual(db, MANUAL_29), 5));
+  const kept = await db.query(`select body from public.message_templates where key = 'discard_email'`);
+  check("Z · no regresa el texto que ya editó el admin", kept.rows[0]?.body === "Texto editado {nombre}", JSON.stringify(kept.rows));
+}
+
+// --- AA. 30 (etapa Contactado): sobre la base con todo lo anterior, dos veces, sin tocar datos
+{
+  const db = await boot({ upTo: "0045" });
+  const MANUAL_30 = readFileSync(new URL("../../supabase/manual/30_etapa_contactado.sql", import.meta.url), "utf8");
+  const first = await runManual(db, MANUAL_30);
+  check("AA · 30: checklist completo", allOk(first, 1), missing(first));
+  const again = await errorOf(() => runManual(db, MANUAL_30));
+  check("AA · 30 por segunda vez no falla", !again, again ?? "");
+  check("AA · 30 por segunda vez sigue completo", allOk(await runManual(db, MANUAL_30), 1));
+}
+
 console.log(failed() === 0 ? "\nTodas las verificaciones pasaron." : `\n${failed()} verificaciones fallaron.`);
 process.exit(failed() === 0 ? 0 : 1);

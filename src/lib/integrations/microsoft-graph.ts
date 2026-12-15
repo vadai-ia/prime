@@ -262,7 +262,8 @@ export async function createTeamsEvent(token: string, input: EventInput): Promis
       attendees: attendeeList(input.attendees, input.inviteFireflies),
       ...(online ? { isOnlineMeeting: true, onlineMeetingProvider: "teamsForBusiness" } : { isOnlineMeeting: false }),
       ...(input.location ? { location: { displayName: input.location } } : {}),
-      allowNewTimeProposals: false,
+      // El candidato puede proponer otra hora desde la invitación; la app la lee y la ofrece al reclutador (plan §12.34).
+      allowNewTimeProposals: true,
       transactionId: input.transactionId,
     }),
   });
@@ -336,6 +337,79 @@ export async function moveEvent(token: string, eventId: string, startIso: string
 /** Cancela el evento y Exchange avisa a los invitados. */
 export async function cancelEvent(token: string, eventId: string, comment: string): Promise<void> {
   await graph(token, `/me/events/${encodeURIComponent(eventId)}/cancel`, { method: "POST", body: JSON.stringify({ comment }) });
+}
+
+// ── Respuesta de los invitados y suscripción a cambios del calendario (plan §12.34) ───────────────
+
+export type AttendeeResponse = "none" | "organizer" | "tentativelyAccepted" | "accepted" | "declined" | "notResponded";
+type GraphDateTime = { dateTime: string; timeZone: string };
+export type EventAttendee = {
+  emailAddress: { address?: string | null; name?: string | null };
+  status?: { response?: AttendeeResponse | null; time?: string | null } | null;
+  proposedNewTime?: { start: GraphDateTime; end: GraphDateTime } | null;
+};
+
+/** "2026-12-16T17:00:00.0000000" en UTC (pedido con Prefer: outlook.timezone="UTC") → ISO con Z. */
+export function graphUtcToIso(value: GraphDateTime | null | undefined): string | null {
+  if (!value?.dateTime) return null;
+  const raw = /(?:[zZ]|[+-]\d{2}:\d{2})$/.test(value.dateTime) ? value.dateTime : `${value.dateTime.replace(/\.\d+$/, "")}Z`;
+  const d = new Date(raw);
+  return Number.isNaN(d.getTime()) ? null : d.toISOString();
+}
+
+/** Invitados del evento con su respuesta y la hora que propusieron; fechas en UTC. null si ya no existe. */
+export async function getEventAttendees(token: string, eventId: string): Promise<{ attendees: EventAttendee[]; isCancelled: boolean; startIso: string | null } | null> {
+  try {
+    const event = await graph<{ attendees?: EventAttendee[]; isCancelled?: boolean; start?: GraphDateTime }>(
+      token,
+      `/me/events/${encodeURIComponent(eventId)}?$select=attendees,isCancelled,start`,
+      { headers: { Prefer: 'outlook.timezone="UTC"' } },
+    );
+    return { attendees: event?.attendees ?? [], isCancelled: !!event?.isCancelled, startIso: graphUtcToIso(event?.start) };
+  } catch (e) {
+    if (e instanceof MicrosoftGraphError && e.status === 404) return null;
+    throw e;
+  }
+}
+
+type GraphSubscription = { id: string; expirationDateTime: string };
+
+/**
+ * Suscripción a los cambios de los eventos del calendario del dueño del token. Graph avisa a
+ * `notificationUrl` y manda `clientState` en cada aviso para comprobar que es suyo.
+ */
+export async function createEventsSubscription(token: string, input: { notificationUrl: string; clientState: string; expiresAt: Date }): Promise<GraphSubscription> {
+  const sub = await graph<GraphSubscription>(token, "/subscriptions", {
+    method: "POST",
+    body: JSON.stringify({
+      changeType: "updated",
+      resource: "me/events",
+      notificationUrl: input.notificationUrl,
+      lifecycleNotificationUrl: input.notificationUrl,
+      clientState: input.clientState,
+      expirationDateTime: input.expiresAt.toISOString(),
+    }),
+  });
+  if (!sub) throw new MicrosoftGraphError("Outlook no devolvió la suscripción");
+  return sub;
+}
+
+export async function renewSubscription(token: string, subscriptionId: string, expiresAt: Date): Promise<GraphSubscription> {
+  const sub = await graph<GraphSubscription>(token, `/subscriptions/${encodeURIComponent(subscriptionId)}`, {
+    method: "PATCH",
+    body: JSON.stringify({ expirationDateTime: expiresAt.toISOString() }),
+  });
+  if (!sub) throw new MicrosoftGraphError("Outlook no devolvió la suscripción");
+  return sub;
+}
+
+export async function deleteSubscription(token: string, subscriptionId: string): Promise<void> {
+  try {
+    await graph(token, `/subscriptions/${encodeURIComponent(subscriptionId)}`, { method: "DELETE" });
+  } catch (e) {
+    if (e instanceof MicrosoftGraphError && e.status === 404) return;
+    throw e;
+  }
 }
 
 // ── Grabación y transcripción de Teams (plan §12.24) ─────────────────────────────────────────────

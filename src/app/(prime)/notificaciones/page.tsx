@@ -40,7 +40,7 @@ export default async function NotificacionesPage(props: { searchParams: Promise<
   const pageParam = typeof sp.pagina === "string" ? Number.parseInt(sp.pagina, 10) : 1;
   const page = Number.isFinite(pageParam) && pageParam > 0 ? pageParam : 1;
 
-  const { items, total } = await listNotificationHistory({ userId, fromIso: dayStartIso(range.from), toIso: dayStartIso(range.to + 1), candidate, page });
+  const { items, total, missingView } = await listNotificationHistory({ userId, fromIso: dayStartIso(range.from), toIso: dayStartIso(range.to + 1), candidate, page });
   const pages = Math.max(1, Math.ceil(total / HISTORY_PAGE_SIZE));
 
   const keepUser: Record<string, string> = own ? {} : { de: userId };
@@ -81,6 +81,12 @@ export default async function NotificacionesPage(props: { searchParams: Promise<
           </Link>
         )}
       </div>
+
+      {missingView && (
+        <p className="mb-3 rounded-lg bg-amber-soft px-3 py-2 text-sm text-amber">
+          Falta actualizar la base (supabase/manual/28_historial_notificaciones.sql): por ahora no se puede buscar por candidato{isAdmin ? " ni ver los avisos de otros" : ""}.
+        </p>
+      )}
 
       <p className="mb-3 text-sm text-ink-muted">
         {total === 1 ? "1 aviso" : `${total} avisos`} {rangePhrase(range)}

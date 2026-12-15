@@ -170,6 +170,9 @@ export default async function ConfiguracionPage() {
         actions={
           <>
             <CreateUserDialog clients={clientOptions} />
+            <ButtonLink href="/configuracion/mensajes" variant="ghost">
+              Mensajes
+            </ButtonLink>
             <ButtonLink href="/configuracion/prompts" variant="ghost">
               Prompts de IA
             </ButtonLink>

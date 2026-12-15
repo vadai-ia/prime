@@ -107,7 +107,7 @@ export default async function CandidatoPage(props: PageProps<"/candidatos/[appli
             <EditCandidate applicationId={a.id} candidate={c} />
           </div>
         </div>
-        <StageActions applicationId={a.id} stage={a.stage} discardedFrom={a.discarded_from_stage} name={c.full_name} />
+        <StageActions applicationId={a.id} stage={a.stage} discardedFrom={a.discarded_from_stage} name={c.full_name} candidateEmail={c.email} />
       </div>
 
       {canBlacklist && (

@@ -10,7 +10,14 @@ import { Ring } from "@/components/ui/ring";
 import { EmptyState } from "@/components/ui/empty-state";
 import { utcIsoToZoned } from "@/lib/domain/time";
 import { teamsTranscriptsEnabled } from "@/lib/integrations/microsoft-graph";
-import { FetchTranscriptButton, InterviewActions, ScheduleInterviewForm, type StaffOption } from "./interview-forms";
+import { FetchTranscriptButton, InterviewActions, ProposedTime, ScheduleInterviewForm, type StaffOption } from "./interview-forms";
+
+/** Lo que contestó el candidato en la invitación de Outlook (plan §12.34). */
+const RESPONSE_LABELS: Record<string, { text: string; className: string }> = {
+  accepted: { text: "Aceptó la invitación", className: "text-leaf" },
+  tentative: { text: "Respondió \"tal vez\"", className: "text-amber" },
+  declined: { text: "Rechazó la invitación", className: "text-danger" },
+};
 
 export function Entrevista({ detail, staff, currentUserId, outlookConnected }: { detail: ApplicationDetail; staff: StaffOption[]; currentUserId: string; outlookConnected: boolean }) {
   const { application, interviews, transcripts, interviewNotes } = detail;
@@ -88,6 +95,24 @@ function InterviewCard({
           </dd>
         </div>
       </dl>
+
+      {iv.candidate_response && RESPONSE_LABELS[iv.candidate_response] && (
+        <p className={`mt-3 text-xs font-medium ${RESPONSE_LABELS[iv.candidate_response]!.className}`}>
+          Candidato en Outlook: {RESPONSE_LABELS[iv.candidate_response]!.text}
+          {iv.candidate_response_at && <span className="font-normal text-ink-faint"> · {fmtDateTime(iv.candidate_response_at)}</span>}
+        </p>
+      )}
+
+      {iv.proposed_start_at && (iv.status === "scheduled" || iv.status === "confirmed") && (
+        <ProposedTime
+          applicationId={applicationId}
+          interviewId={iv.id}
+          label={fmtDateTime(iv.proposed_start_at)}
+          date={utcIsoToZoned(iv.proposed_start_at).date}
+          time={utcIsoToZoned(iv.proposed_start_at).time}
+          location={iv.location}
+        />
+      )}
 
       {notes && (
         <div className="mt-4 rounded-lg bg-canvas px-3 py-2.5">

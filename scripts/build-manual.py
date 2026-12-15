@@ -1085,6 +1085,97 @@ order by orden;
 """
 
 
+HEAD_30 = """-- Prime HR · migración 0046 para pegar en el SQL Editor (después de 29_*.sql).
+-- Etapa "Contactado" entre Nuevo y Prefiltro: columna propia en el tablero de Candidatos.
+--
+-- Correr ANTES de desplegar el código nuevo: la app ya mueve candidatos a 'contacted'.
+-- SE PUEDE CORRER MÁS DE UNA VEZ y no toca datos (nadie cambia de etapa). Al final sale un checklist.
+--
+-- Generado por scripts/build-manual.py a partir de supabase/migrations/0046.
+
+begin;
+
+"""
+
+TAIL_30 = """
+create schema if not exists supabase_migrations;
+create table if not exists supabase_migrations.schema_migrations (version text not null primary key, statements text[], name text);
+insert into supabase_migrations.schema_migrations (version, name) values
+  ('0046', 'contacted_stage')
+on conflict (version) do nothing;
+
+commit;
+
+-- ---------------------------------------------------------------------------
+-- Checklist: todas las filas deben decir "ok". Si alguna dice FALTA, mándame la tabla.
+-- ---------------------------------------------------------------------------
+with
+  checks (orden, objeto, ok) as (
+    values
+      (1, 'etapa contacted justo después de new',
+          (select array_position(enum_range(null::public.application_stage), 'contacted'::text::public.application_stage)
+                - array_position(enum_range(null::public.application_stage), 'new'::public.application_stage)) = 1)
+  )
+select orden, objeto, case when ok then 'ok' else 'FALTA' end as estado
+from checks
+order by orden;
+"""
+
+
+HEAD_29 = """-- Prime HR · migraciones 0044 y 0045 para pegar en el SQL Editor (después de 28_*.sql).
+-- Respuesta del candidato a la invitación de Outlook (aceptó, rechazó o propuso otra hora) y correo de
+-- descarte con un texto general que edita el admin (Configuración → Mensajes).
+--
+-- Correr ANTES de desplegar el código nuevo: la ficha ya lee las columnas nuevas de interviews y el
+-- descarte lee message_templates.
+-- SE PUEDE CORRER MÁS DE UNA VEZ y no toca datos (si ya editaron el texto del descarte, no lo regresa).
+-- Va en dos transacciones: los tipos de aviso nuevos tienen que existir antes de usarse.
+-- Al final sale un checklist: todas las filas deben decir "ok".
+--
+-- Generado por scripts/build-manual.py a partir de supabase/migrations/0044 y 0045.
+
+begin;
+
+"""
+
+TAIL_29 = """
+create schema if not exists supabase_migrations;
+create table if not exists supabase_migrations.schema_migrations (version text not null primary key, statements text[], name text);
+insert into supabase_migrations.schema_migrations (version, name) values
+  ('0044', 'interview_response_kinds'),
+  ('0045', 'interview_responses_discard_email')
+on conflict (version) do nothing;
+
+commit;
+
+-- ---------------------------------------------------------------------------
+-- Checklist: todas las filas deben decir "ok". Si alguna dice FALTA, mándame la tabla.
+-- ---------------------------------------------------------------------------
+with
+  checks (orden, objeto, ok) as (
+    values
+      (1, 'tipos de aviso interview_accepted, interview_declined e interview_proposed',
+          (select count(*) from pg_enum e join pg_type t on t.oid = e.enumtypid
+           where t.typname = 'notification_kind' and e.enumlabel in ('interview_accepted', 'interview_declined', 'interview_proposed')) = 3),
+      (2, 'respuesta del candidato en interviews (4 columnas)',
+          (select count(*) from information_schema.columns where table_schema = 'public' and table_name = 'interviews'
+           and column_name in ('candidate_response', 'candidate_response_at', 'proposed_start_at', 'proposed_end_at')) = 4),
+      (3, 'suscripciones de Outlook solo para el servidor (RLS sin políticas)',
+          exists (select 1 from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'public' and c.relname = 'outlook_subscriptions' and c.relrowsecurity)
+          and not exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'outlook_subscriptions')),
+      (4, 'texto del correo de descarte (message_templates) y sus políticas',
+          exists (select 1 from public.message_templates where key = 'discard_email')
+          and (select count(*) from pg_policies where schemaname = 'public' and tablename = 'message_templates') = 2),
+      (5, 'aviso de respuesta (notify_interview_response) solo para el servidor',
+          exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname = 'notify_interview_response')
+          and not has_function_privilege('authenticated', 'public.notify_interview_response(uuid, public.notification_kind, text, text)', 'execute'))
+  )
+select orden, objeto, case when ok then 'ok' else 'FALTA' end as estado
+from checks
+order by orden;
+"""
+
+
 HEAD_28 = """-- Prime HR · migración 0043 para pegar en el SQL Editor (después de 27_*.sql).
 -- Historial de notificaciones: el admin puede leer las de todos (para filtrar por reclutador) y la
 -- vista v_notifications agrega el candidato de cada aviso. Marcar como leídas sigue siendo de cada quien.
@@ -1352,6 +1443,21 @@ TARGETS = [
         "head": HEAD_28,
         "tail": TAIL_28,
         "expected": {"policy": 1},
+    },
+    {
+        "out": "29_respuestas_outlook_correo_descarte.sql",
+        "migrations": ["0044_interview_response_kinds.sql", "0045_interview_responses_discard_email.sql"],
+        "head": HEAD_29,
+        "tail": TAIL_29,
+        "expected": {"table": 2, "policy": 2, "column": 4},
+        "separate": True,
+    },
+    {
+        "out": "30_etapa_contactado.sql",
+        "migrations": ["0046_contacted_stage.sql"],
+        "head": HEAD_30,
+        "tail": TAIL_30,
+        "expected": {},
     },
 ]
 

@@ -417,6 +417,9 @@ export async function rescheduleInterview(_prev: InterviewActionState, formData:
     .update({
       scheduled_at: scheduledAt,
       status: "scheduled",
+      // la hora que propuso el candidato ya se atendió (plan §12.34)
+      proposed_start_at: null,
+      proposed_end_at: null,
       ...(teams && d.meeting_url && (!current.calendar_event_id || !current.meeting_url) ? { meeting_url: d.meeting_url } : {}),
       ...(place ? { location: place } : {}),
       ...calendar,
@@ -480,6 +483,31 @@ export async function setInterviewStatus(_prev: InterviewActionState, formData: 
   // Solo las de Teams tienen grabación que traer
   if (d.status === "completed" && data.platform === "teams") await queueTranscript(d.interview_id);
   return { ...done(d.application_id), warning };
+}
+
+const proposalSchema = z.object({ application_id: z.string().uuid(), interview_id: z.string().uuid() });
+
+/** "Descartar" la hora que propuso el candidato en Outlook (plan §12.34). La entrevista sigue igual. */
+export async function dismissProposedTime(_prev: InterviewActionState, formData: FormData): Promise<InterviewActionState> {
+  try {
+    await assertStaff();
+  } catch (e) {
+    return { error: e instanceof UnauthorizedError ? e.message : "No autorizado" };
+  }
+  if (MOCK) return { error: MOCK_WRITE_ERROR };
+  const parsed = proposalSchema.safeParse({ application_id: formData.get("application_id"), interview_id: formData.get("interview_id") });
+  if (!parsed.success) return { error: "Datos no válidos" };
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("interviews")
+    .update({ proposed_start_at: null, proposed_end_at: null })
+    .eq("id", parsed.data.interview_id)
+    .eq("application_id", parsed.data.application_id)
+    .select("id")
+    .maybeSingle();
+  if (error) return { error: error.message };
+  if (!data) return { error: "Entrevista no encontrada" };
+  return done(parsed.data.application_id);
 }
 
 const notesSchema = z.object({ application_id: z.string().uuid(), interview_id: z.string().uuid(), notes });

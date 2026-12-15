@@ -6,6 +6,7 @@ export type Tone = "forest" | "mint" | "leaf" | "amber" | "danger" | "info" | "n
 
 export const STAGES: Stage[] = [
   "new",
+  "contacted",
   "prefilter",
   "cv_review",
   "prime_interview",
@@ -20,6 +21,7 @@ export const PIPELINE_STAGES: Stage[] = STAGES.filter((s) => s !== "discarded");
 
 export const STAGE_LABELS: Record<Stage, string> = {
   new: "Nuevo",
+  contacted: "Contactado",
   prefilter: "Prefiltro",
   cv_review: "CV",
   prime_interview: "Entrevista Prime",
@@ -32,6 +34,7 @@ export const STAGE_LABELS: Record<Stage, string> = {
 
 export const STAGE_TONES: Record<Stage, Tone> = {
   new: "neutral",
+  contacted: "info",
   prefilter: "info",
   cv_review: "info",
   prime_interview: "amber",
@@ -376,5 +379,8 @@ export const NOTIFICATION_DOT: Record<Enums<"notification_kind">, string> = {
   interview_scheduled: "bg-info",
   blacklist_attempt: "bg-danger",
   wa_message: "bg-forest",
+  interview_accepted: "bg-leaf",
+  interview_declined: "bg-danger",
+  interview_proposed: "bg-amber",
   other: "bg-ink-faint",
 };

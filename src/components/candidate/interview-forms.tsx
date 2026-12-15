@@ -2,7 +2,7 @@
 
 import { useActionState, useState } from "react";
 import { CalendarPlus, MapPin, Phone, Video } from "lucide-react";
-import { fetchTranscriptNow, rescheduleInterview, saveInterviewNotes, scheduleInterview, setInterviewStatus } from "@/actions/interviews";
+import { dismissProposedTime, fetchTranscriptNow, rescheduleInterview, saveInterviewNotes, scheduleInterview, setInterviewStatus } from "@/actions/interviews";
 import { alertErrorClass, buttonPrimaryClass, inputClass, labelClass } from "@/components/ui/form";
 import type { Enums } from "@/lib/db/types";
 import { INTERVIEW_MODES, PLATFORM_LABELS, type InterviewMode } from "@/lib/labels";
@@ -152,6 +152,63 @@ export function ScheduleInterviewForm({ applicationId, staff, currentUserId, def
         )}
       </form>
     </details>
+  );
+}
+
+/**
+ * El candidato propuso otra hora en la invitación de Outlook (plan §12.34). Un clic reagenda a esa hora
+ * (mueve el evento y Outlook le manda la actualización); "Descartar" la quita y la entrevista sigue igual.
+ */
+export function ProposedTime({
+  applicationId,
+  interviewId,
+  label,
+  date,
+  time,
+  location,
+}: {
+  applicationId: string;
+  interviewId: string;
+  label: string;
+  date: string;
+  time: string;
+  location: string | null;
+}) {
+  const [reState, reAction, rePending] = useActionState(rescheduleInterview, undefined);
+  const [diState, diAction, diPending] = useActionState(dismissProposedTime, undefined);
+  const error = reState?.error ?? diState?.error;
+  return (
+    <div className="mt-4 rounded-lg border border-amber/40 bg-amber-soft px-3 py-2.5">
+      <p className="text-sm text-ink">
+        El candidato propone otra hora: <b>{label}</b>
+      </p>
+      <div className="mt-2 flex flex-wrap gap-2">
+        <form action={reAction}>
+          <input type="hidden" name="application_id" value={applicationId} />
+          <input type="hidden" name="interview_id" value={interviewId} />
+          <input type="hidden" name="date" value={date} />
+          <input type="hidden" name="time" value={time} />
+          <input type="hidden" name="meeting_url" value="" />
+          <input type="hidden" name="location" value={location ?? ""} />
+          <button type="submit" disabled={rePending || diPending} className={buttonPrimaryClass}>
+            {rePending ? "Reagendando…" : "Reagendar a esa hora"}
+          </button>
+        </form>
+        <form action={diAction}>
+          <input type="hidden" name="application_id" value={applicationId} />
+          <input type="hidden" name="interview_id" value={interviewId} />
+          <button type="submit" disabled={rePending || diPending} className={smallButton}>
+            {diPending ? "Quitando…" : "Descartar propuesta"}
+          </button>
+        </form>
+      </div>
+      {error && (
+        <p role="alert" className={`${alertErrorClass} mt-2 text-xs`}>
+          {error}
+        </p>
+      )}
+      {reState?.warning && <p className="mt-2 text-xs text-amber">{reState.warning}</p>}
+    </div>
   );
 }
 
