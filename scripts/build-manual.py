@@ -1085,6 +1085,137 @@ order by orden;
 """
 
 
+HEAD_33 = """-- Prime HR · migración 0049 para pegar en el SQL Editor (después de 32_*.sql).
+-- Interruptor "Enviar correo de descarte" en Configuración → Mensajes. Arranca APAGADO: al descartar ya no
+-- sale correo hasta que un admin lo prenda.
+--
+-- Se puede correr antes o después de desplegar: sin la columna, la app trata el correo como apagado.
+-- SE PUEDE CORRER MÁS DE UNA VEZ: no cambia el texto ni vuelve a apagar el interruptor si ya lo prendieron.
+-- Al final sale un checklist: debe decir "ok".
+--
+-- Generado por scripts/build-manual.py a partir de supabase/migrations/0049.
+
+begin;
+
+"""
+
+TAIL_33 = """
+create schema if not exists supabase_migrations;
+create table if not exists supabase_migrations.schema_migrations (version text not null primary key, statements text[], name text);
+insert into supabase_migrations.schema_migrations (version, name) values
+  ('0049', 'discard_email_switch')
+on conflict (version) do nothing;
+
+commit;
+
+-- ---------------------------------------------------------------------------
+-- Checklist: todas las filas deben decir "ok". Si alguna dice FALTA, mándame la tabla.
+-- ---------------------------------------------------------------------------
+with
+  checks (orden, objeto, ok) as (
+    values
+      (1, 'interruptor del correo de descarte (message_templates.enabled)',
+          exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'message_templates' and column_name = 'enabled')),
+      (2, 'solo el admin lo cambia (política de update sin cambios)',
+          exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'message_templates' and policyname = 'message_templates_update_admin'))
+  )
+select orden, objeto, estado
+from (
+  select orden, objeto, case when ok then 'ok' else 'FALTA' end as estado from checks
+  union all
+  -- Informativo: cómo quedó el interruptor (arranca apagado).
+  select 3, 'correo de descarte: ' || case when enabled then 'PRENDIDO' else 'apagado' end, 'ok'
+  from public.message_templates where key = 'discard_email'
+) t
+order by orden;
+"""
+
+
+HEAD_32 = """-- Prime HR · migración 0048 para pegar en el SQL Editor (después de 31_*.sql).
+-- Filtros guardados en Vacantes: cada quien guarda sus combinaciones de filtros con un nombre y solo ve las suyas.
+--
+-- Correr ANTES de desplegar el código nuevo: la página Vacantes ya lee saved_filters (sin la tabla, la
+-- página funciona pero no deja guardar).
+-- SE PUEDE CORRER MÁS DE UNA VEZ y no toca datos. Al final sale un checklist: debe decir "ok".
+--
+-- Generado por scripts/build-manual.py a partir de supabase/migrations/0048.
+
+begin;
+
+"""
+
+TAIL_32 = """
+create schema if not exists supabase_migrations;
+create table if not exists supabase_migrations.schema_migrations (version text not null primary key, statements text[], name text);
+insert into supabase_migrations.schema_migrations (version, name) values
+  ('0048', 'saved_filters')
+on conflict (version) do nothing;
+
+commit;
+
+-- ---------------------------------------------------------------------------
+-- Checklist: todas las filas deben decir "ok". Si alguna dice FALTA, mándame la tabla.
+-- ---------------------------------------------------------------------------
+with
+  checks (orden, objeto, ok) as (
+    values
+      (1, 'tabla saved_filters con RLS',
+          exists (select 1 from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'public' and c.relname = 'saved_filters' and c.relrowsecurity)),
+      (2, 'cada quien solo sus filtros (saved_filters_all_own)',
+          exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'saved_filters' and policyname = 'saved_filters_all_own')
+          and (select count(*) from pg_policies where schemaname = 'public' and tablename = 'saved_filters') = 1)
+  )
+select orden, objeto, case when ok then 'ok' else 'FALTA' end as estado
+from checks
+order by orden;
+"""
+
+
+HEAD_31 = """-- Prime HR · migración 0047 para pegar en el SQL Editor (después de 30_*.sql).
+-- Aviso de correo repetido en el alta (candidate_history_by_email) y, en Notificaciones, la vacante de
+-- cada aviso y si un WhatsApp sigue pendiente de responder (columnas nuevas de v_notifications).
+--
+-- Correr ANTES de desplegar el código nuevo: el alta y la página Notificaciones ya los usan.
+-- SE PUEDE CORRER MÁS DE UNA VEZ y no toca datos. Al final sale un checklist: debe decir "ok".
+--
+-- Generado por scripts/build-manual.py a partir de supabase/migrations/0047.
+
+begin;
+
+"""
+
+TAIL_31 = """
+create schema if not exists supabase_migrations;
+create table if not exists supabase_migrations.schema_migrations (version text not null primary key, statements text[], name text);
+insert into supabase_migrations.schema_migrations (version, name) values
+  ('0047', 'email_duplicates_notification_filters')
+on conflict (version) do nothing;
+
+commit;
+
+-- ---------------------------------------------------------------------------
+-- Checklist: todas las filas deben decir "ok". Si alguna dice FALTA, mándame la tabla.
+-- ---------------------------------------------------------------------------
+with
+  checks (orden, objeto, ok) as (
+    values
+      (1, 'búsqueda por correo (candidate_history_by_email) solo para usuarios con sesión',
+          exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname = 'candidate_history_by_email')
+          and not has_function_privilege('anon', 'public.candidate_history_by_email(text, text)', 'execute')),
+      (2, 'v_notifications con vacante y pendiente de responder',
+          (select count(*) from information_schema.columns where table_schema = 'public' and table_name = 'v_notifications'
+           and column_name in ('profile_id', 'profile_title', 'wa_pending')) = 3),
+      (3, 'v_notifications sigue con security_invoker',
+          exists (select 1 from pg_class c join pg_namespace n on n.oid = c.relnamespace
+                  where n.nspname = 'public' and c.relname = 'v_notifications' and c.relkind = 'v'
+                    and coalesce(c.reloptions, '{}') @> array['security_invoker=true']))
+  )
+select orden, objeto, case when ok then 'ok' else 'FALTA' end as estado
+from checks
+order by orden;
+"""
+
+
 HEAD_30 = """-- Prime HR · migración 0046 para pegar en el SQL Editor (después de 29_*.sql).
 -- Etapa "Contactado" entre Nuevo y Prefiltro: columna propia en el tablero de Candidatos.
 --
@@ -1458,6 +1589,27 @@ TARGETS = [
         "head": HEAD_30,
         "tail": TAIL_30,
         "expected": {},
+    },
+    {
+        "out": "31_correo_repetido_filtros_notificaciones.sql",
+        "migrations": ["0047_email_duplicates_notification_filters.sql"],
+        "head": HEAD_31,
+        "tail": TAIL_31,
+        "expected": {},
+    },
+    {
+        "out": "32_filtros_guardados.sql",
+        "migrations": ["0048_saved_filters.sql"],
+        "head": HEAD_32,
+        "tail": TAIL_32,
+        "expected": {"table": 1, "policy": 1},
+    },
+    {
+        "out": "33_interruptor_correo_descarte.sql",
+        "migrations": ["0049_discard_email_switch.sql"],
+        "head": HEAD_33,
+        "tail": TAIL_33,
+        "expected": {"column": 1},
     },
 ]
 

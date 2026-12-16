@@ -10,10 +10,12 @@ import { getBlacklistEntry } from "@/lib/queries/blacklist";
 import { listVacancyTeams } from "@/lib/queries/assignments";
 import { getMyOutlook } from "@/lib/queries/integrations";
 import { listApplicationFollowups } from "@/lib/queries/followups";
+import { getDiscardEmailEnabled } from "@/lib/queries/settings";
 import { CHANNEL_LABELS } from "@/lib/labels";
+import { waAwaitingReply } from "@/lib/wa-pending";
 import { fmtDate, fmtDateTime, fmtPhone } from "@/lib/format";
 import { Avatar } from "@/components/ui/avatar";
-import { StagePill } from "@/components/ui/pill";
+import { Pill, StagePill } from "@/components/ui/pill";
 import { Tabs } from "@/components/ui/tabs";
 import { StageActions } from "@/components/candidate/stage-actions";
 import { HiredBadge } from "@/components/candidate/hired-badge";
@@ -47,7 +49,7 @@ export default async function CandidatoPage(props: PageProps<"/candidatos/[appli
   // El reclutador llega aquí solo si es el responsable del postulante (0037); el admin elige al responsable.
   const canBlacklist = can(session.role, "view_blacklist");
   const canAssign = can(session.role, "manage_assignments");
-  const [staff, history, query, blacklisted, outlook, followups, teams] = await Promise.all([
+  const [staff, history, query, blacklisted, outlook, followups, teams, discardEmailOn] = await Promise.all([
     listStaff(),
     getCandidateHistory(c.phone_e164),
     props.searchParams,
@@ -55,10 +57,12 @@ export default async function CandidatoPage(props: PageProps<"/candidatos/[appli
     getMyOutlook(),
     a.hired_at ? listApplicationFollowups(a.id) : [],
     canAssign ? listVacancyTeams() : null,
+    getDiscardEmailEnabled(),
   ]);
   const tab = typeof query.tab === "string" ? query.tab : undefined;
   const docsDone = p.docs_validated ?? 0;
   const docsTotal = p.docs_required ?? 0;
+  const awaitingReply = waAwaitingReply(detail.conversation);
 
   return (
     <div className="mx-auto max-w-6xl">
@@ -74,6 +78,11 @@ export default async function CandidatoPage(props: PageProps<"/candidatos/[appli
               <h1 className="text-2xl font-semibold text-ink">{c.full_name}</h1>
               <StagePill stage={a.stage} />
               <HiredBadge badgeAt={c.hired_badge_at} hiredApplicationId={c.hired_application_id} applicationId={a.id} />
+              {awaitingReply && (
+                <Link href={`/candidatos/${a.id}?tab=whatsapp`} title="Escribió por WhatsApp y aún no se le contesta">
+                  <Pill tone="amber">Pendiente de responder</Pill>
+                </Link>
+              )}
             </div>
             <p className="mt-0.5 text-sm text-ink-muted">
               <Link href={`/perfiles/${a.profile_id}`} className="font-medium text-ink hover:text-forest hover:underline">
@@ -107,7 +116,7 @@ export default async function CandidatoPage(props: PageProps<"/candidatos/[appli
             <EditCandidate applicationId={a.id} candidate={c} />
           </div>
         </div>
-        <StageActions applicationId={a.id} stage={a.stage} discardedFrom={a.discarded_from_stage} name={c.full_name} candidateEmail={c.email} />
+        <StageActions applicationId={a.id} stage={a.stage} discardedFrom={a.discarded_from_stage} name={c.full_name} candidateEmail={c.email} discardEmailOn={discardEmailOn} />
       </div>
 
       {canBlacklist && (
@@ -135,7 +144,7 @@ export default async function CandidatoPage(props: PageProps<"/candidatos/[appli
           initial={tab}
           items={[
             { key: "resumen", label: "Resumen", content: <Resumen detail={detail} /> },
-            { key: "whatsapp", label: "WhatsApp", badge: detail.conversation?.messages.length, content: <WhatsApp detail={detail} /> },
+            { key: "whatsapp", label: "WhatsApp", badge: awaitingReply ? "Pendiente" : detail.conversation?.messages.length, content: <WhatsApp detail={detail} /> },
             { key: "entrevista", label: "Entrevista", badge: detail.interviews.length || undefined, content: <Entrevista detail={detail} staff={staff.map((u) => ({ id: u.id, full_name: u.full_name || u.email }))} currentUserId={session.userId} outlookConnected={!!outlook} /> },
             { key: "psicometrico", label: "Psicométrico", badge: p.psych_fit_pct !== null ? `${p.psych_fit_pct}%` : undefined, content: <Psicometrico detail={detail} /> },
             { key: "expediente", label: "Expediente", badge: docsDone > 0 || a.stage === "documents" ? `${docsDone}/${docsTotal}` : undefined, content: <Expediente detail={detail} /> },

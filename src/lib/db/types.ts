@@ -1617,6 +1617,7 @@ export type Database = {
       message_templates: {
         Row: {
           body: string
+          enabled: boolean
           key: string
           subject: string
           updated_at: string
@@ -1624,6 +1625,7 @@ export type Database = {
         }
         Insert: {
           body: string
+          enabled?: boolean
           key: string
           subject: string
           updated_at?: string
@@ -1631,6 +1633,7 @@ export type Database = {
         }
         Update: {
           body?: string
+          enabled?: boolean
           key?: string
           subject?: string
           updated_at?: string
@@ -2151,6 +2154,41 @@ export type Database = {
             columns: ["client_id"]
             isOneToOne: false
             referencedRelation: "clients"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      saved_filters: {
+        Row: {
+          created_at: string
+          id: string
+          name: string
+          page: string
+          query: string
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          name: string
+          page: string
+          query?: string
+          user_id?: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          name?: string
+          page?: string
+          query?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "saved_filters_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "users"
             referencedColumns: ["id"]
           },
         ]
@@ -2890,9 +2928,12 @@ export type Database = {
           href: string | null
           id: string | null
           kind: Database["public"]["Enums"]["notification_kind"] | null
+          profile_id: string | null
+          profile_title: string | null
           read_at: string | null
           title: string | null
           user_id: string | null
+          wa_pending: boolean | null
         }
         Relationships: []
       }
@@ -3194,6 +3235,22 @@ export type Database = {
           isOneToOne: true
           isSetofReturn: false
         }
+      }
+      candidate_history_by_email: {
+        Args: { p_email: string; p_phone?: string }
+        Returns: {
+          application_id: string | null
+          applied_at: string | null
+          candidate_id: string
+          client_name: string | null
+          discard_reason_key: Database["public"]["Enums"]["discard_reason_key"] | null
+          is_mine: boolean
+          phone_last4: string
+          profile_title: string | null
+          recruiter_name: string | null
+          stage: Database["public"]["Enums"]["application_stage"] | null
+          stage_changed_at: string | null
+        }[]
       }
       candidate_history_by_phone: {
         Args: { p_phone: string }

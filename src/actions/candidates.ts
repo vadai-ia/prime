@@ -529,6 +529,44 @@ export async function checkCandidatePhone(rawPhone: string): Promise<CandidateHi
   return data ?? [];
 }
 
+/** Otra persona ya registrada con el mismo correo: se reconoce por los últimos 4 dígitos de su teléfono. */
+export type EmailMatch = { candidate_id: string; phone_last4: string; history: CandidateHistoryRow[] };
+
+/**
+ * Al capturar el correo: ¿ya es de otra persona (con otro teléfono)? El correo no es único (familias que
+ * comparten uno), así que solo se avisa y quien captura decide. No crea ni cambia nada.
+ */
+export async function checkCandidateEmail(rawEmail: string, rawPhone: string): Promise<EmailMatch[]> {
+  try {
+    await assertStaff();
+  } catch {
+    return [];
+  }
+  const email = rawEmail.trim();
+  if (!z.string().email().safeParse(email).success || MOCK) return [];
+  const supabase = await createClient();
+  const { data } = await supabase.rpc("candidate_history_by_email", { p_email: email, p_phone: toE164Mx(rawPhone) ?? undefined });
+  const byCandidate = new Map<string, EmailMatch>();
+  for (const r of data ?? []) {
+    const match = byCandidate.get(r.candidate_id) ?? { candidate_id: r.candidate_id, phone_last4: r.phone_last4, history: [] };
+    if (r.application_id && r.profile_title && r.client_name && r.stage && r.applied_at && r.stage_changed_at) {
+      match.history.push({
+        application_id: r.application_id,
+        profile_title: r.profile_title,
+        client_name: r.client_name,
+        stage: r.stage,
+        applied_at: r.applied_at,
+        stage_changed_at: r.stage_changed_at,
+        discard_reason_key: r.discard_reason_key,
+        recruiter_name: r.recruiter_name,
+        is_mine: r.is_mine,
+      });
+    }
+    byCandidate.set(r.candidate_id, match);
+  }
+  return [...byCandidate.values()];
+}
+
 export type CandidateSearchHit = {
   id: string;
   full_name: string;

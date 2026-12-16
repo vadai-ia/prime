@@ -13,6 +13,7 @@ import { discardEmailKey } from "@/lib/email/discard";
 import { emailEnabled, emailStatus } from "@/lib/email/send";
 import { enqueueOnce } from "@/lib/whatsapp/system-send";
 import { runTaskNow } from "@/lib/queue/run";
+import { getDiscardEmailEnabled } from "@/lib/queries/settings";
 
 export type ActionState = { error?: string; ok?: boolean; warning?: string } | undefined;
 
@@ -55,7 +56,8 @@ export async function setStage(_prev: ActionState, formData: FormData): Promise<
   if (error) return { error: error.message };
 
   // Mover de etapa no manda WhatsApp (4 dic 2026, plan §12.22): ni la solicitud de documentos ni el aviso de descarte.
-  // Al descartar desde la ficha con "Avisar por correo", sale el texto general de descarte (plan §12.34).
+  // Al descartar desde la ficha con "Avisar por correo", sale el texto general de descarte (plan §12.34),
+  // solo si el admin tiene prendido "Enviar correo de descarte" (0049): apagado, ni se encola.
   const warning = parsed.data.stage === "discarded" && parsed.data.notifyEmail ? await queueDiscardEmail(supabase, parsed.data.applicationId) : undefined;
 
   revalidatePath("/candidatos");
@@ -69,6 +71,7 @@ export async function setStage(_prev: ActionState, formData: FormData): Promise<
  * aquí, se devuelve el aviso para la pantalla y no se deshace nada.
  */
 async function queueDiscardEmail(supabase: Awaited<ReturnType<typeof createClient>>, applicationId: string): Promise<string | undefined> {
+  if (!(await getDiscardEmailEnabled())) return undefined;
   if (!emailEnabled()) return `El descarte quedó guardado, pero no se mandó el correo: ${emailStatus().detail}.`;
   // Con la sesión (RLS): quien descarta ve esta postulación
   const { data: app } = await supabase.from("applications").select("id, discarded_at, candidates!applications_candidate_id_fkey(email)").eq("id", applicationId).maybeSingle();

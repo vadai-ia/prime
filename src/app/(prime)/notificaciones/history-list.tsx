@@ -6,6 +6,7 @@ import { markNotificationsRead } from "@/actions/notifications";
 import { fmtDateTime } from "@/lib/format";
 import { NOTIFICATION_DOT } from "@/lib/labels";
 import type { NotificationHistoryRow } from "@/lib/queries/notifications";
+import { ReplyStatus } from "@/components/ui/reply-status";
 
 /**
  * Lista del historial. Si son los avisos propios (`own`), abrir uno lo marca como leído, igual que la
@@ -35,6 +36,8 @@ export function HistoryList({ items, own }: { items: NotificationHistoryRow[]; o
               <span className={`block text-sm ${n.read_at ? "text-ink-muted" : "font-medium text-ink"}`}>{n.title}</span>
               {n.body && <span className="mt-0.5 block text-xs text-ink-muted">{n.body}</span>}
               {n.candidate_name && !n.title.includes(n.candidate_name) && <span className="mt-0.5 block text-xs text-ink-muted">Candidato: {n.candidate_name}</span>}
+              {n.profile_title && <span className="mt-0.5 block text-xs text-ink-muted">Vacante: {n.profile_title}</span>}
+              <ReplyStatus pending={n.wa_pending} />
             </span>
             <span className="shrink-0 text-right text-[11px] leading-5 text-ink-faint">
               <span className="block">{fmtDateTime(n.created_at)}</span>
@@ -78,23 +81,26 @@ export function MarkAllRead() {
   );
 }
 
-/** Selector de admin: de quién ver las notificaciones. Formulario GET que se envía al cambiar; conserva el periodo. */
-export function UserSelect({ users, value, keep }: { users: { id: string; label: string }[]; value: string; keep: Record<string, string> }) {
+/**
+ * Filtro de la página (de quién, vacante, estado): formulario GET que se envía al cambiar y conserva los
+ * demás filtros en `keep`.
+ */
+export function FilterSelect({ name, options, value, keep, label }: { name: string; options: { id: string; label: string }[]; value: string; keep: Record<string, string>; label: string }) {
   return (
     <form action="/notificaciones" method="get">
       {Object.entries(keep).map(([k, v]) => (
         <input key={k} type="hidden" name={k} value={v} />
       ))}
       <select
-        name="de"
+        name={name}
         defaultValue={value}
         onChange={(e) => e.currentTarget.form?.requestSubmit()}
-        aria-label="Notificaciones de"
-        className="rounded-lg border border-line bg-surface px-3 py-2 text-sm text-ink shadow-sm outline-none focus:border-leaf focus:ring-2 focus:ring-leaf/25"
+        aria-label={label}
+        className="max-w-64 rounded-lg border border-line bg-surface px-3 py-2 text-sm text-ink shadow-sm outline-none focus:border-leaf focus:ring-2 focus:ring-leaf/25"
       >
-        {users.map((u) => (
-          <option key={u.id} value={u.id}>
-            {u.label}
+        {options.map((o) => (
+          <option key={o.id} value={o.id}>
+            {o.label}
           </option>
         ))}
       </select>

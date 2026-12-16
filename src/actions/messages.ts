@@ -64,3 +64,27 @@ export async function sendDiscardTemplateTest(_prev: MessageTemplateState, formD
     return { error: e instanceof Error ? e.message : String(e) };
   }
 }
+
+/** Interruptor "Enviar correo de descarte" (0049). Solo admin; RLS de message_templates lo vuelve a exigir. */
+export async function setDiscardEmailEnabled(enabled: boolean): Promise<{ ok: true } | { ok: false; error: string }> {
+  let session;
+  try {
+    session = await assertAdmin();
+  } catch (e) {
+    return { ok: false, error: e instanceof UnauthorizedError ? e.message : "No autorizado" };
+  }
+  if (MOCK) return { ok: false, error: MOCK_WRITE_ERROR };
+  if (typeof enabled !== "boolean") return { ok: false, error: "Valor no válido" };
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("message_templates")
+    .update({ enabled, updated_by: session.userId, updated_at: new Date().toISOString() })
+    .eq("key", "discard_email")
+    .select("key")
+    .maybeSingle();
+  if (error) return { ok: false, error: error.code === "42703" ? "Falta actualizar la base: corre supabase/manual/33_interruptor_correo_descarte.sql." : error.message };
+  if (!data) return { ok: false, error: "No se encontró el mensaje de descarte. Corre supabase/manual/29_*.sql." };
+  revalidatePath("/configuracion/mensajes");
+  revalidatePath("/candidatos", "layout");
+  return { ok: true };
+}

@@ -9,6 +9,7 @@ import { createClient } from "@/lib/supabase/client";
 import { timeAgo } from "@/lib/format";
 import { NOTIFICATION_DOT as KIND_DOT } from "@/lib/labels";
 import type { NotificationRow } from "@/lib/queries/notifications";
+import { ReplyStatus } from "@/components/ui/reply-status";
 
 /** Respaldo de Realtime: cada cuánto se vuelve a preguntar por avisos nuevos. */
 const POLL_MS = 60_000;
@@ -114,6 +115,7 @@ export function NotificationBell({ items: initialItems, unread: initialUnread, u
                       <span className="min-w-0">
                         <span className={`block text-sm ${n.read_at ? "text-ink-muted" : "font-medium text-ink"}`}>{n.title}</span>
                         {n.body && <span className="mt-0.5 block text-xs text-ink-muted">{n.body}</span>}
+                        <ReplyStatus pending={n.wa_pending} />
                         <span className="mt-1 block text-[11px] text-ink-faint">{timeAgo(n.created_at)}</span>
                       </span>
                     </button>

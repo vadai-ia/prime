@@ -7,6 +7,25 @@ Escrito el 29 de octubre de 2026; actualizado el **18 de noviembre**. **Léelo p
 
 > Lista de pendientes al día: **`importante.md`**.
 
+## 16 dic (noche): correo de descarte apagado (sin commit)
+
+- Los SQL 24 a 32 ya están corridos (el usuario corrió además el 0047 suelto; se arregló con `drop view v_notifications` antes del 28).
+- Interruptor "Enviar correo de descarte" en Configuración → Mensajes, apagado (0049). **Correr `supabase/manual/33_interruptor_correo_descarte.sql`.** WhatsApp de descarte ya no salía desde el 4 dic.
+
+## 16 dic (tarde): filtros guardados, adjuntos en el chat y fecha por mensaje (sin commit, sin aplicar en producción)
+
+- Vacantes: búsqueda por puesto/zona y "Mis filtros" (cada quien los suyos, 0048). **Correr `supabase/manual/32_filtros_guardados.sql` antes de desplegar.**
+- Chat de la ficha: botón "Adjuntar archivo" (PDF, Word, Excel, JPG/PNG, MP4) por Whaapy `/media/v1`. Nunca probado contra Whaapy real.
+- Chat de la ficha y de Captación: separador por día y fecha + hora en cada mensaje.
+- Typecheck, eslint, `db:rls-lite` y build pasan.
+
+## 16 dic: correo repetido, "Pendiente de responder" y filtro por vacante (sin commit, sin aplicar en producción)
+
+- Mismo teléfono ya no se duplicaba; ahora también se avisa (sin bloquear) si el correo ya es de otra persona con otro teléfono, en el alta individual y la carga masiva (plan §12.36). La carga masiva avisa de filas repetidas en el mismo lote.
+- WhatsApp sin contestar: "Pendiente de responder" en campana, historial, encabezado de la ficha y pestaña WhatsApp. Notificaciones filtra además por vacante y por pendientes.
+- Migración 0047. **Correr `supabase/manual/31_correo_repetido_filtros_notificaciones.sql` antes de desplegar.**
+- Typecheck, eslint, `db:rls-lite` y build pasan.
+
 ## 15 dic (tarde): etapa Contactado y arreglo de /notificaciones (sin commit)
 
 - Etapa `contacted` entre Nuevo y Prefiltro (0046, plan §12.35): columna propia en el tablero de Candidatos. **Correr `supabase/manual/30_etapa_contactado.sql` antes de desplegar.**

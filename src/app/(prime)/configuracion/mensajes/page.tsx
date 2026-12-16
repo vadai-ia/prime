@@ -7,10 +7,11 @@ import { Card } from "@/components/ui/card";
 import { fmtDateTime } from "@/lib/format";
 import { emailStatus } from "@/lib/email/send";
 import { DiscardTemplateForm } from "./discard-template-form";
+import { DiscardSwitch } from "./discard-switch";
 
 export const metadata: Metadata = { title: "Mensajes · Prime HR Innovation" };
 
-/** Solo admin. Textos que salen al candidato por correo; hoy, el aviso de descarte (plan §12.34). */
+/** Solo admin. Textos que salen al candidato por correo; hoy, el aviso de descarte (plan §12.34) y su interruptor (0049). */
 export default async function MensajesPage() {
   await requireAdmin();
   const supabase = await createClient();
@@ -19,6 +20,8 @@ export default async function MensajesPage() {
     .select("subject, body, updated_at, updated_by_user:users!message_templates_updated_by_fkey(full_name)")
     .eq("key", "discard_email")
     .maybeSingle();
+  // El interruptor va aparte: sin la columna (falta 33_*.sql) la página sigue mostrando el texto.
+  const { data: sw, error: swError } = await supabase.from("message_templates").select("enabled").eq("key", "discard_email").maybeSingle();
   const status = emailStatus();
 
   return (
@@ -38,9 +41,10 @@ export default async function MensajesPage() {
         subtitle={
           tpl?.updated_by_user?.full_name
             ? `Último cambio: ${tpl.updated_by_user.full_name}, ${fmtDateTime(tpl.updated_at)}`
-            : "Sale al descartar desde la ficha con la casilla “Avisar por correo” marcada."
+            : "Si está prendido, sale al descartar desde la ficha con la casilla “Avisar por correo” marcada. Es correo, no plantilla de WhatsApp."
         }
       >
+        {tpl && <DiscardSwitch enabled={sw?.enabled === true} available={!swError} />}
         {tpl ? (
           <DiscardTemplateForm subject={tpl.subject} body={tpl.body} />
         ) : (

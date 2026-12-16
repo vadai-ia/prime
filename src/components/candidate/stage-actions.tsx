@@ -14,12 +14,15 @@ export function StageActions({
   discardedFrom,
   name,
   candidateEmail,
+  discardEmailOn,
 }: {
   applicationId: string;
   stage: Stage;
   discardedFrom: Stage | null;
   name: string;
   candidateEmail: string | null;
+  /** "Enviar correo de descarte" prendido en Configuración → Mensajes (0049). Apagado, no se ofrece. */
+  discardEmailOn: boolean;
 }) {
   const [state, action, pending] = useActionState(setStage, undefined);
   const [discarding, setDiscarding] = useState(false);
@@ -132,7 +135,9 @@ export function StageActions({
             Detalle
             <textarea name="reason" rows={3} maxLength={500} placeholder="Nota interna: no se le manda al candidato" className={inputClass} />
           </label>
-          {candidateEmail ? (
+          {!discardEmailOn ? (
+            <p className="mt-3 text-xs text-ink-faint">No se le avisa al candidato: el correo de descarte está apagado (lo prende un admin en Configuración → Mensajes).</p>
+          ) : candidateEmail ? (
             <label className="mt-3 flex items-start gap-2 text-sm text-ink">
               <input type="checkbox" name="notifyEmail" defaultChecked className="mt-0.5" />
               <span>

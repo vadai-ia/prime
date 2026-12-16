@@ -1073,3 +1073,30 @@ Pedido de Prime: en Candidatos, una columna aparte para los que ya se contactaro
 - SQL manual: `supabase/manual/30_etapa_contactado.sql`; caso AA de `manual-sql.test.mjs`.
 
 **Notificaciones sin la vista (15 dic):** `/notificaciones` daba error de servidor si en la base faltaba `v_notifications` (archivo 28 sin correr). Ahora lee la tabla directa, sin búsqueda por candidato, y avisa que falta correr el archivo 28.
+
+### 12.36 Correo repetido en el alta y filtros de notificaciones, migración 0047 (16 de diciembre de 2026)
+
+Pedido del usuario: que no se dupliquen contactos; en Notificaciones, ver si un WhatsApp está "Pendiente de responder" y filtrar por vacante.
+
+- **Duplicados.** El teléfono sigue siendo la identidad (único): mismo teléfono = misma persona, se le agrega la postulación. El correo **no** se vuelve único (familias que comparten uno): si ya es de otra persona con otro teléfono, el alta individual y la carga masiva **avisan** (terminación del teléfono y sus postulaciones) y quien captura decide. RPC `candidate_history_by_email` (misma divulgación controlada que `candidate_history_by_phone`). La carga masiva también avisa si dos filas del lote traen el mismo teléfono o el mismo correo.
+- **Pendiente de responder.** Un WhatsApp está pendiente si el último mensaje del candidato es más nuevo que el último que se le envió (la respuesta del bot cuenta). Se ve en la campana y en el historial ("Pendiente de responder" / "Respondido"), en el encabezado de la ficha y en la pestaña WhatsApp. `v_notifications.wa_pending` y `src/lib/wa-pending.ts` llevan la misma regla.
+- **Filtros de Notificaciones.** Además de persona (admin) y candidato: vacante (las asignadas a quien se está viendo; el admin en lo suyo, todas) y "WhatsApp pendientes de responder". `v_notifications` agrega `profile_id`, `profile_title` y `wa_pending`.
+- SQL manual: `supabase/manual/31_correo_repetido_filtros_notificaciones.sql`; pruebas en `scripts/rls-lite/email-dup-notifications.test.mjs` y caso AB de `manual-sql.test.mjs`.
+
+### 12.37 Filtros guardados en Vacantes, adjuntos en el chat y fecha de cada mensaje, migración 0048 (16 de diciembre de 2026)
+
+Pedido del usuario.
+
+- **Filtros guardados (0048, `saved_filters`).** En Vacantes, "Guardar filtros" guarda con un nombre la combinación actual (cliente, estado y la búsqueda nueva por puesto, cliente o zona). Cada quien ve y borra solo los suyos, ni el admin ve los de otros (RLS). Se guarda la parte de la URL con los filtros; al abrirlo la página la valida igual que a mano. La tabla ya acepta `page = 'candidatos'` para usar lo mismo en Candidatos. Código: `src/lib/saved-filters.ts`, `src/actions/saved-filters.ts`, `src/components/filters/saved-filters.tsx`.
+- **Adjuntar archivo en el chat de la ficha.** PDF, Word, Excel, foto JPG/PNG (5 MB) o video MP4 (16 MB; documentos también a 16 MB porque el servidor los pasa en memoria). El navegador sube a `wa-media` (URL firmada), el servidor revisa con RLS que el candidato sea de quien manda, lo sube a Whaapy (`POST /media/v1`) y lo manda con su id; el texto del cuadro va como pie (máx. 1,024). Solo dentro de la ventana de 24 h, como el texto, y apaga la IA de Whaapy igual que un texto. Queda en `{candidato}/whatsapp/out/{uuid}/{nombre}` y se abre desde el chat como los que llegan.
+- **Fecha en el chat.** Separador por día ("Hoy", "Ayer", "lunes 14 de diciembre") y cada mensaje dice fecha y hora ("16 dic, 10:32"), en la ficha y en Captación → contacto.
+- SQL manual: `supabase/manual/32_filtros_guardados.sql`; pruebas en `scripts/rls-lite/saved-filters.test.mjs` y caso AC de `manual-sql.test.mjs`.
+
+### 12.38 Interruptor del correo de descarte, migración 0049 (16 de diciembre de 2026)
+
+Pedido del usuario: por ahora no avisarle al candidato cuando se le descarta.
+
+- `message_templates.enabled` (arranca **apagado**). En Configuración → Mensajes, interruptor "Enviar correo de descarte" junto al texto editable (es correo, no plantilla de WhatsApp). Solo admin.
+- Apagado: la ficha no ofrece "Avisar por correo", `setStage` no encola el correo y `sendDiscardEmail` tampoco manda uno que ya estuviera en cola. Sin la columna (falta el 33) se trata como apagado.
+- El aviso de descarte por WhatsApp sigue sin mandarse (desde el 4 dic, §12.22).
+- SQL manual: `supabase/manual/33_interruptor_correo_descarte.sql`; caso AD de `manual-sql.test.mjs`.

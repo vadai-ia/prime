@@ -96,6 +96,46 @@ export async function sendTemplate(to: string, template: { name: string; languag
   );
 }
 
+export type OutboundMediaType = "image" | "document" | "video";
+
+/**
+ * Sube un archivo a Whaapy (POST /media/v1, multipart) y devuelve su media_id, que luego se manda con
+ * sendMedia. Límites de WhatsApp: imagen 5 MB, video 16 MB, documento 100 MB.
+ */
+export async function uploadMedia(bytes: ArrayBuffer, mime: string, fileName: string, type: OutboundMediaType): Promise<string> {
+  const key = process.env.WHAAPY_API_KEY;
+  if (!key) throw new WhaapyError("Falta WHAAPY_API_KEY en el servidor", 0);
+  const form = new FormData();
+  form.append("file", new Blob([bytes], { type: mime }), fileName);
+  form.append("type", type);
+  let res: Response;
+  try {
+    res = await fetch(`${BASE}/media/v1`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${key}` },
+      body: form,
+      cache: "no-store",
+      signal: AbortSignal.timeout(60_000),
+    });
+  } catch (e) {
+    throw new WhaapyError(e instanceof Error && e.name === "TimeoutError" ? "Whaapy no respondió a tiempo al subir el archivo" : "No se pudo conectar con Whaapy", 0);
+  }
+  const json = (await res.json().catch(() => null)) as (ErrorBody & { media_id?: string }) | null;
+  if (!res.ok || !json?.media_id) {
+    const message = typeof json?.message === "string" ? json.message : typeof json?.error === "string" ? json.error : `Whaapy respondió ${res.status} al subir el archivo`;
+    throw new WhaapyError(message, res.status, json?.code === undefined ? undefined : String(json.code));
+  }
+  return json.media_id;
+}
+
+/** Manda un archivo ya subido (media_id). Como el texto, solo dentro de la ventana de 24 h. */
+export async function sendMedia(to: string, media: { type: OutboundMediaType; id: string; fileName: string; caption?: string }): Promise<SendResult> {
+  const object: Record<string, string> = { id: media.id };
+  if (media.caption) object.caption = media.caption.slice(0, 1024);
+  if (media.type === "document") object.filename = media.fileName;
+  return sendResult(await call<SendResponse>("/messages/v1", { method: "POST", body: { to, type: media.type, [media.type]: object } }));
+}
+
 // ---------------------------------------------------------------------------
 // IA de Whaapy
 // ---------------------------------------------------------------------------

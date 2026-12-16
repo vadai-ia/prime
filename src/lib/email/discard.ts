@@ -7,7 +7,8 @@ import { fillTemplate, greetingName, textToHtml } from "./template-text";
 // Correo de descarte al candidato (plan §12.34). Texto general que edita el admin en Configuración →
 // Mensajes (message_templates, key 'discard_email'), con {nombre} y {vacante}. Sale desde reportes@
 // (mismo envío que los reportes) cuando el reclutador descarta desde la ficha con "Avisar por correo"
-// marcada. Antes de mandar se relee: si se reabrió (o se volvió a descartar), no sale este.
+// marcada, y solo si el admin tiene prendido "Enviar correo de descarte" (0049; arranca apagado).
+// Antes de mandar se relee: si se reabrió (o se volvió a descartar) o se apagó el interruptor, no sale.
 
 type Admin = ReturnType<typeof createAdminClient>;
 type Outcome = { ok: true; detail?: string } | { ok: false; error: string; retry: boolean };
@@ -19,8 +20,10 @@ export function discardEmailKey(applicationId: string, discardedAt: string): str
   return `email_discard:${applicationId}:${short(new Date(discardedAt).toISOString())}`;
 }
 
-export async function loadDiscardTemplate(admin: Admin): Promise<{ subject: string; body: string } | null> {
-  const { data, error } = await admin.from("message_templates").select("subject, body").eq("key", "discard_email").maybeSingle();
+export async function loadDiscardTemplate(admin: Admin): Promise<{ subject: string; body: string; enabled: boolean } | null> {
+  const { data, error } = await admin.from("message_templates").select("subject, body, enabled").eq("key", "discard_email").maybeSingle();
+  // Sin la columna (falta supabase/manual/33_*.sql) se trata como apagado.
+  if (error?.code === "42703") return null;
   if (error) throw new Error(error.message);
   return data;
 }
@@ -45,7 +48,8 @@ export async function sendDiscardEmail(admin: Admin, applicationId: string, disc
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : String(e), retry: true };
   }
-  if (!template) return { ok: false, error: "Falta el texto del correo de descarte (corre supabase/manual/29_*.sql)", retry: false };
+  if (!template) return { ok: true, detail: "No se mandó: el correo de descarte está apagado" };
+  if (!template.enabled) return { ok: true, detail: "No se mandó: el correo de descarte está apagado (Configuración → Mensajes)" };
 
   const vars = { nombre: greetingName(app.candidates?.full_name), vacante: app.job_profiles?.title ?? "la vacante" };
   try {

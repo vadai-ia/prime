@@ -29,3 +29,14 @@ export async function getIntegrationsStatus(): Promise<IntegrationStatus[]> {
     { key: "resend", label: "Correos automáticos (Outlook)", ...emailStatus() },
   ];
 }
+
+/**
+ * ¿Está prendido "Enviar correo de descarte" (0049)? Lo lee cualquier staff (RLS de message_templates).
+ * Si falta la columna o el texto, se trata como apagado: es lo que se pidió mientras tanto.
+ */
+export async function getDiscardEmailEnabled(): Promise<boolean> {
+  if (MOCK) return false;
+  const supabase = await createClient();
+  const { data, error } = await supabase.from("message_templates").select("enabled").eq("key", "discard_email").maybeSingle();
+  return !error && data?.enabled === true;
+}

@@ -12,17 +12,23 @@ import {
   listMessages,
   listTemplates,
   renderTemplate,
+  sendMedia,
   sendTemplate,
   sendText,
+  uploadMedia,
   setConversationAi,
   templateVariableCount,
   whaapyEnabled,
   WhaapyError,
+  type OutboundMediaType,
   type SendResult,
   type WhaapyConversation,
 } from "@/lib/integrations/whaapy";
 import { MEDIA_TYPES, mapMessageType, mapStatus, windowExpiry } from "@/lib/whatsapp/ingest";
 import { enqueue, runTaskNow } from "@/lib/queue/run";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { uploadPrefix } from "@/lib/uploads";
+import { randomUUID } from "node:crypto";
 
 // WhatsApp desde la ficha del candidato. Todo se lee y escribe con la sesión del usuario: RLS decide
 // si el candidato es suyo (wa_conversations y wa_messages cuelgan de app.can_access_candidate).
@@ -93,7 +99,7 @@ async function ensureConversation(supabase: Supabase, ctx: Context): Promise<Con
  * Guarda el mensaje en cola, lo manda y anota los ids de Whaapy. Si el webhook message.sent llega
  * antes que la respuesta, reclama esta misma fila (src/lib/whatsapp/ingest.ts) y no se duplica.
  */
-async function deliver(supabase: Supabase, session: Session, conv: Conversation, row: Pick<TablesInsert<"wa_messages">, "type" | "body">, send: () => Promise<SendResult>): Promise<WhatsAppResult> {
+async function deliver(supabase: Supabase, session: Session, conv: Conversation, row: Pick<TablesInsert<"wa_messages">, "type" | "body" | "media_path" | "media_mime">, send: () => Promise<SendResult>): Promise<WhatsAppResult> {
   const { data: queued, error } = await supabase
     .from("wa_messages")
     .insert({ ...row, conversation_id: conv.id, direction: "outbound", status: "queued", sent_by: "recruiter", sent_by_user_id: session.userId })
@@ -119,12 +125,12 @@ async function deliver(supabase: Supabase, session: Session, conv: Conversation,
   // El webhook ya lo guardó por su lado: esta copia sobra.
   if (idError?.code === UNIQUE_VIOLATION) await supabase.from("wa_messages").delete().eq("id", queued.id);
 
-  // Un texto de un reclutador apaga la IA de Whaapy en esta conversación (no vuelve sola). Las plantillas
-  // no la apagan, ni las de la ficha ni las del sistema (system-send.ts): la IA sigue conversando.
+  // Un texto o un archivo de un reclutador apaga la IA de Whaapy en esta conversación (no vuelve sola). Las
+  // plantillas no la apagan, ni las de la ficha ni las del sistema (system-send.ts): la IA sigue conversando.
   let whaapyId = conv.whaapy_conversation_id ?? res.conversationId;
   let aiOff = false;
   let aiError: string | null = null;
-  if (row.type === "text") {
+  if (row.type !== "template") {
     try {
       whaapyId ??= (await findWhaapyConversation(conv.phone_e164))?.id ?? null;
       if (!whaapyId) throw new Error("Whaapy no devolvió la conversación");
@@ -200,6 +206,102 @@ export async function sendWhatsAppText(applicationId: string, body: string): Pro
   const result = await deliver(supabase, session, conv, { type: "text", body: parsed.data.body }, () => sendText(target, parsed.data.body));
   revalidatePath(`/candidatos/${applicationId}`);
   return result;
+}
+
+/**
+ * Archivos que el reclutador puede mandar por el chat: tipo de WhatsApp, extensión y límite. WhatsApp deja
+ * imágenes de 5 MB y videos de 16 MB; los documentos también se limitan a 16 MB porque el servidor los
+ * pasa de Storage a Whaapy en memoria.
+ */
+const CHAT_FILES: Record<string, { type: OutboundMediaType; ext: string; maxMb: number }> = {
+  "application/pdf": { type: "document", ext: "pdf", maxMb: 16 },
+  "image/jpeg": { type: "image", ext: "jpg", maxMb: 5 },
+  "image/png": { type: "image", ext: "png", maxMb: 5 },
+  "video/mp4": { type: "video", ext: "mp4", maxMb: 16 },
+  "application/msword": { type: "document", ext: "doc", maxMb: 16 },
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document": { type: "document", ext: "docx", maxMb: 16 },
+  "application/vnd.ms-excel": { type: "document", ext: "xls", maxMb: 16 },
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": { type: "document", ext: "xlsx", maxMb: 16 },
+};
+const CHAT_BUCKET = "wa-media";
+const chatUploadPattern = new RegExp(String.raw`^[\w/-]+\.(${[...new Set(Object.values(CHAT_FILES).map((f) => f.ext))].join("|")})$`);
+
+export type ChatUploadTicket = { path: string; token: string } | { error: string };
+
+/** Paso 1 del adjunto: URL firmada para que el navegador suba el archivo directo a Storage (wa-media). */
+export async function startWhatsAppUpload(file: { size: number; type: string }): Promise<ChatUploadTicket> {
+  const session = await guard();
+  if (typeof session === "string") return { error: session };
+  const kind = CHAT_FILES[file.type];
+  if (!kind) return { error: "Solo se pueden mandar PDF, Word, Excel, fotos JPG o PNG y videos MP4." };
+  if (!(file.size > 0 && file.size <= kind.maxMb * 1024 * 1024)) return { error: `Ese archivo no puede pesar más de ${kind.maxMb} MB.` };
+  const path = `${uploadPrefix(session.userId)}${randomUUID()}.${kind.ext}`;
+  const { data, error } = await createAdminClient().storage.from(CHAT_BUCKET).createSignedUploadUrl(path);
+  if (error) return { error: error.message };
+  return { path: data.path, token: data.token };
+}
+
+/** Nombre que verá el candidato y que queda en el chat: sin acentos ni signos raros, con la extensión correcta. */
+function safeFileName(raw: string, ext: string): string {
+  const base = raw
+    .replace(/\.[^.]*$/, "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^\w.-]+/g, "_")
+    .replace(/^_+|_+$/g, "")
+    .slice(0, 80);
+  return `${base || "archivo"}.${ext}`;
+}
+
+const mediaSchema = z.object({
+  application_id: z.string().uuid(),
+  path: z.string().max(300),
+  file_name: z.string().max(200),
+  caption: z.string().trim().max(1024, "El texto que acompaña al archivo no puede pasar de 1,024 caracteres"),
+});
+
+/**
+ * Paso 2 del adjunto: lo pasa de Storage a Whaapy y lo manda (solo dentro de la ventana de 24 h, como el
+ * texto). Queda en wa-media en la carpeta del candidato, así que se abre desde el chat como los que llegan.
+ */
+export async function sendWhatsAppMedia(input: { applicationId: string; path: string; fileName: string; caption: string }): Promise<WhatsAppResult> {
+  const session = await guard();
+  if (typeof session === "string") return { ok: false, error: session };
+  const parsed = mediaSchema.safeParse({ application_id: input.applicationId, path: input.path, file_name: input.fileName, caption: input.caption });
+  if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Datos no válidos" };
+  const d = parsed.data;
+  if (!d.path.startsWith(uploadPrefix(session.userId)) || !chatUploadPattern.test(d.path)) return { ok: false, error: "Archivo no válido. Vuelve a adjuntarlo." };
+  const ext = d.path.split(".").pop()!;
+  const [mime, kind] = Object.entries(CHAT_FILES).find(([, f]) => f.ext === ext)!;
+
+  // Con la sesión del usuario: RLS decide si el candidato es suyo antes de tocar Storage con service role.
+  const supabase = await createClient();
+  const ctx = await loadContext(supabase, d.application_id);
+  if (typeof ctx === "string") return { ok: false, error: ctx };
+
+  const storage = createAdminClient().storage.from(CHAT_BUCKET);
+  const fileName = safeFileName(d.file_name, ext);
+  const finalPath = `${ctx.candidate.id}/whatsapp/out/${randomUUID()}/${fileName}`;
+  const { error: moveError } = await storage.move(d.path, finalPath);
+  if (moveError) return { ok: false, error: "No se encontró el archivo subido. Vuelve a adjuntarlo." };
+  const { data: file, error: downloadError } = await storage.download(finalPath);
+  if (downloadError || !file) return { ok: false, error: "No se pudo leer el archivo subido. Vuelve a intentarlo." };
+
+  let mediaId: string;
+  try {
+    mediaId = await uploadMedia(await file.arrayBuffer(), mime, fileName, kind.type);
+  } catch (e) {
+    await storage.remove([finalPath]);
+    return { ok: false, error: whaapyMessage(e) };
+  }
+
+  const conv = await ensureConversation(supabase, ctx);
+  const caption = d.caption || undefined;
+  const result = await deliver(supabase, session, conv, { type: kind.type, body: caption ?? null, media_path: finalPath, media_mime: mime }, () =>
+    sendMedia(conv.phone_e164, { type: kind.type, id: mediaId, fileName, caption }),
+  );
+  revalidatePath(`/candidatos/${d.application_id}`);
+  return result.ok ? { ok: true, detail: result.detail ?? "Archivo enviado" } : result;
 }
 
 /** Plantillas aprobadas por Meta en la cuenta de Whaapy. */

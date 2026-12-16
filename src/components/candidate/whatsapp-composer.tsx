@@ -1,15 +1,28 @@
 "use client";
 
-import { useState, useTransition } from "react";
-import { RefreshCw, Send } from "lucide-react";
-import { listWhatsAppTemplates, sendWhatsAppTemplate, sendWhatsAppText, syncWhatsAppConversation, type WhatsAppTemplateOption } from "@/actions/whatsapp";
+import { useRef, useState, useTransition } from "react";
+import { Loader2, Paperclip, RefreshCw, Send, X } from "lucide-react";
+import {
+  listWhatsAppTemplates,
+  sendWhatsAppMedia,
+  sendWhatsAppTemplate,
+  sendWhatsAppText,
+  startWhatsAppUpload,
+  syncWhatsAppConversation,
+  type WhatsAppTemplateOption,
+} from "@/actions/whatsapp";
+import { createClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/button";
 import { alertErrorClass, alertSuccessClass, inputClass, labelClass } from "@/components/ui/form";
 
 type Mode = "text" | "template";
 type Notice = { tone: "error" | "ok"; text: string } | null;
+/** Adjunto del mensaje: se sube a Storage al elegirlo y se manda al pulsar Enviar. */
+type Attachment = { name: string; status: "uploading" } | { name: string; status: "ready"; path: string };
 
-/** Mensaje libre (ventana de 24 h abierta) o plantilla aprobada, y traer el historial de Whaapy. */
+const ACCEPT = ".pdf,.doc,.docx,.xls,.xlsx,.jpg,.jpeg,.png,.mp4,application/pdf,image/jpeg,image/png,video/mp4";
+
+/** Mensaje libre con o sin archivo (ventana de 24 h abierta) o plantilla aprobada, y traer el historial de Whaapy. */
 export function WhatsAppComposer({
   applicationId,
   firstName,
@@ -31,6 +44,8 @@ export function WhatsAppComposer({
   const [params, setParams] = useState<string[]>([]);
   const [notice, setNotice] = useState<Notice>(null);
   const [pending, startTransition] = useTransition();
+  const [attachment, setAttachment] = useState<Attachment | null>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
 
   const template = templates?.find((t) => `${t.name}|${t.language}` === selected) ?? null;
   const preview = template ? template.content.replace(/\{\{\s*(\d+)\s*\}\}/g, (all, n: string) => params[Number(n) - 1] || all) : "";
@@ -67,6 +82,38 @@ export function WhatsAppComposer({
     });
   }
 
+  async function attach(file: File | undefined) {
+    if (!file) return;
+    setNotice(null);
+    setAttachment({ name: file.name, status: "uploading" });
+    const ticket = await startWhatsAppUpload({ size: file.size, type: file.type });
+    if ("error" in ticket) {
+      setAttachment(null);
+      return setNotice({ tone: "error", text: ticket.error });
+    }
+    const { error } = await createClient().storage.from("wa-media").uploadToSignedUrl(ticket.path, ticket.token, file, { contentType: file.type });
+    if (error) {
+      setAttachment(null);
+      return setNotice({ tone: "error", text: `No se pudo subir el archivo: ${error.message}` });
+    }
+    setAttachment({ name: file.name, status: "ready", path: ticket.path });
+  }
+
+  function send() {
+    if (attachment?.status === "ready") {
+      const { path, name } = attachment;
+      run(() => sendWhatsAppMedia({ applicationId, path, fileName: name, caption: text }), () => {
+        setText("");
+        setAttachment(null);
+      });
+    } else {
+      run(() => sendWhatsAppText(applicationId, text), () => setText(""));
+    }
+  }
+
+  const uploading = attachment?.status === "uploading";
+  const canSend = attachment ? attachment.status === "ready" : !!text.trim();
+
   return (
     <div className="rounded-card border border-line bg-surface p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -93,15 +140,45 @@ export function WhatsAppComposer({
           className="mt-3 space-y-2"
           onSubmit={(e) => {
             e.preventDefault();
-            run(() => sendWhatsAppText(applicationId, text), () => setText(""));
+            send();
           }}
         >
           {!windowOpen && (
             <p className="text-xs text-amber">El candidato no ha escrito en las últimas 24 h: WhatsApp solo deja mandar una plantilla.</p>
           )}
-          <textarea className={`${inputClass} min-h-20`} value={text} onChange={(e) => setText(e.target.value)} maxLength={4096} placeholder="Escribe un mensaje…" />
-          <div className="flex justify-end">
-            <Button type="submit" disabled={pending || !text.trim()}>
+          <textarea
+            className={`${inputClass} min-h-20`}
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            maxLength={attachment ? 1024 : 4096}
+            placeholder={attachment ? "Texto que acompaña al archivo (opcional)…" : "Escribe un mensaje…"}
+          />
+          {attachment && (
+            <div className="flex items-center gap-2 rounded-lg border border-line bg-canvas px-3 py-2 text-xs text-ink">
+              {uploading ? <Loader2 className="h-4 w-4 shrink-0 animate-spin text-ink-muted" /> : <Paperclip className="h-4 w-4 shrink-0 text-forest" />}
+              <span className="truncate">{attachment.name}</span>
+              <span className="text-ink-muted">{uploading ? "Subiendo…" : "Listo para enviar"}</span>
+              <button type="button" onClick={() => setAttachment(null)} disabled={pending} aria-label="Quitar archivo" title="Quitar archivo" className="ml-auto text-ink-faint hover:text-danger">
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+          )}
+          <div className="flex items-center justify-between gap-2">
+            <input
+              ref={fileInput}
+              type="file"
+              accept={ACCEPT}
+              className="sr-only"
+              onChange={(e) => {
+                void attach(e.target.files?.[0]);
+                e.target.value = "";
+              }}
+            />
+            <Button type="button" variant="ghost" disabled={pending || uploading} onClick={() => fileInput.current?.click()} title="PDF, Word, Excel, foto JPG/PNG o video MP4">
+              <Paperclip className="h-4 w-4" />
+              Adjuntar archivo
+            </Button>
+            <Button type="submit" disabled={pending || uploading || !canSend}>
               <Send className="h-4 w-4" />
               Enviar
             </Button>

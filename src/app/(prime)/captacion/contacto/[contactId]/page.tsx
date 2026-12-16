@@ -11,7 +11,7 @@ import { alertErrorClass } from "@/components/ui/form";
 import { getContact, listMessages, whaapyEnabled, WhaapyError, type WhaapyContact, type WhaapyMessage } from "@/lib/integrations/whaapy";
 import { SOCIAL_TAG } from "@/lib/social/phrases";
 import { whatsappToE164 } from "@/lib/domain/phone";
-import { fmtDateTime, fmtDay, fmtPhone, fmtTime } from "@/lib/format";
+import { fmtDate, fmtDateTime, fmtDay, fmtPhone, fmtTime } from "@/lib/format";
 import { utcIsoToZoned } from "@/lib/domain/time";
 import { backHref } from "../../filters";
 import { listVacancyTeams } from "@/lib/queries/assignments";
@@ -291,9 +291,11 @@ function Bubble({ message: m }: { message: WhaapyMessage }) {
           </div>
         )}
         {m.content && <p className="whitespace-pre-wrap">{m.content}</p>}
-        <p className={`mt-1 text-[10px] ${outbound ? "text-forest/70" : "text-ink-faint"}`}>
+        <p className={`mt-1 text-[10px] ${outbound ? "text-forest/70" : "text-ink-faint"}`} title={fmtDateTime(m.timestamp || m.createdAt)}>
           {outbound && (m.sentByAi ? "IA · " : "Equipo · ")}
-          {fmtTime(m.timestamp || m.createdAt)}
+          <time dateTime={m.timestamp || m.createdAt}>
+            {fmtDate(m.timestamp || m.createdAt)}, {fmtTime(m.timestamp || m.createdAt)}
+          </time>
         </p>
       </div>
     </div>

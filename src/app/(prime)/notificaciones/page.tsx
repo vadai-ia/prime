@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { requireStaff } from "@/lib/dal";
 import { can } from "@/lib/auth/permissions";
-import { listNotificationHistory, HISTORY_PAGE_SIZE } from "@/lib/queries/notifications";
+import { listNotificationHistory, listNotificationProfiles, HISTORY_PAGE_SIZE } from "@/lib/queries/notifications";
 import { listStaff } from "@/lib/queries/users";
 import { dayIndex, dayStartIso } from "@/lib/metrics";
 import { parseRange, rangeParams, rangePhrase } from "@/lib/date-range";
@@ -13,14 +13,15 @@ import { inputClass } from "@/components/ui/form";
 import { PageHeader } from "@/components/ui/page-header";
 import { Card } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
-import { HistoryList, MarkAllRead, UserSelect } from "./history-list";
+import { FilterSelect, HistoryList, MarkAllRead } from "./history-list";
 
 export const metadata: Metadata = { title: "Notificaciones · Prime HR Innovation" };
 
 type Search = Record<string, string | string[] | undefined>;
 
 /**
- * Historial de notificaciones (0043). Cada quien ve las suyas, filtradas por periodo y por candidato.
+ * Historial de notificaciones (0043). Cada quien ve las suyas, filtradas por periodo, candidato, vacante
+ * (`vacante`, entre las que tiene asignadas) y WhatsApp pendientes de responder (`estado=pendientes`, 0047).
  * El admin además elige de quién verlas (`de`): por omisión las suyas, para no mezclar el mismo aviso
  * repetido para él y para el responsable. RLS hace cumplir que el reclutador solo lea las suyas.
  */
@@ -37,20 +38,26 @@ export default async function NotificacionesPage(props: { searchParams: Promise<
   const today = dayIndex(new Date());
   const range = parseRange(sp, today);
   const candidate = typeof sp.q === "string" ? sp.q.trim().slice(0, 80) : "";
+  const profiles = await listNotificationProfiles(own ? null : userId);
+  const profileId = typeof sp.vacante === "string" && profiles.some((p) => p.id === sp.vacante) ? sp.vacante : "";
+  const pendingOnly = sp.estado === "pendientes";
   const pageParam = typeof sp.pagina === "string" ? Number.parseInt(sp.pagina, 10) : 1;
   const page = Number.isFinite(pageParam) && pageParam > 0 ? pageParam : 1;
 
-  const { items, total, missingView } = await listNotificationHistory({ userId, fromIso: dayStartIso(range.from), toIso: dayStartIso(range.to + 1), candidate, page });
+  const { items, total, missingView } = await listNotificationHistory({ userId, fromIso: dayStartIso(range.from), toIso: dayStartIso(range.to + 1), candidate, profileId, pendingOnly, page });
   const pages = Math.max(1, Math.ceil(total / HISTORY_PAGE_SIZE));
 
   const keepUser: Record<string, string> = own ? {} : { de: userId };
   const keepSearch: Record<string, string> = candidate ? { q: candidate } : {};
+  const keepProfile: Record<string, string> = profileId ? { vacante: profileId } : {};
+  const keepState: Record<string, string> = pendingOnly ? { estado: "pendientes" } : {};
   const keepRange = rangeParams(range);
   const toUrl = (params: Record<string, string>) => {
     const qs = new URLSearchParams(params).toString();
     return qs ? `/notificaciones?${qs}` : "/notificaciones";
   };
-  const href = (extra: Record<string, string>) => toUrl({ ...keepUser, ...keepRange, ...keepSearch, ...extra });
+  const href = (extra: Record<string, string>) => toUrl({ ...keepUser, ...keepRange, ...keepSearch, ...keepProfile, ...keepState, ...extra });
+  const filtered = !!(candidate || profileId || pendingOnly);
 
   const users = [
     { id: session.userId, label: "Mis notificaciones" },
@@ -67,37 +74,57 @@ export default async function NotificacionesPage(props: { searchParams: Promise<
       />
 
       <div className="mb-4 flex flex-wrap items-center gap-3">
-        {isAdmin && <UserSelect users={users} value={userId} keep={{ ...keepRange, ...keepSearch }} />}
-        <DateRangePicker path="/notificaciones" today={today} value={range} keep={{ ...keepUser, ...keepSearch }} />
+        {/* Al cambiar de persona la vacante se suelta: puede no ser de las suyas. */}
+        {isAdmin && <FilterSelect name="de" label="Notificaciones de" options={users} value={userId} keep={{ ...keepRange, ...keepSearch, ...keepState }} />}
+        <FilterSelect
+          name="vacante"
+          label="Vacante"
+          options={[{ id: "", label: own ? "Todas mis vacantes" : "Todas sus vacantes" }, ...profiles]}
+          value={profileId}
+          keep={{ ...keepUser, ...keepRange, ...keepSearch, ...keepState }}
+        />
+        <FilterSelect
+          name="estado"
+          label="Estado"
+          options={[
+            { id: "", label: "Todos los avisos" },
+            { id: "pendientes", label: "WhatsApp pendientes de responder" },
+          ]}
+          value={pendingOnly ? "pendientes" : ""}
+          keep={{ ...keepUser, ...keepRange, ...keepSearch, ...keepProfile }}
+        />
+        <DateRangePicker path="/notificaciones" today={today} value={range} keep={{ ...keepUser, ...keepSearch, ...keepProfile, ...keepState }} />
         <form action="/notificaciones" method="get">
-          {Object.entries({ ...keepUser, ...keepRange }).map(([k, v]) => (
+          {Object.entries({ ...keepUser, ...keepRange, ...keepProfile, ...keepState }).map(([k, v]) => (
             <input key={k} type="hidden" name={k} value={v} />
           ))}
           <LiveSearch defaultValue={candidate} placeholder="Buscar candidato" className={`${inputClass} w-56`} ariaLabel="Buscar candidato" />
         </form>
-        {candidate && (
+        {filtered && (
           <Link href={toUrl({ ...keepUser, ...keepRange })} className="text-sm text-ink-muted hover:text-forest">
-            Quitar búsqueda
+            Quitar filtros
           </Link>
         )}
       </div>
 
       {missingView && (
         <p className="mb-3 rounded-lg bg-amber-soft px-3 py-2 text-sm text-amber">
-          Falta actualizar la base (supabase/manual/28_historial_notificaciones.sql): por ahora no se puede buscar por candidato{isAdmin ? " ni ver los avisos de otros" : ""}.
+          Falta actualizar la base (supabase/manual/28_historial_notificaciones.sql y 31_correo_repetido_filtros_notificaciones.sql): por ahora no se puede filtrar por candidato, vacante ni pendientes de responder{isAdmin ? " ni ver los avisos de otros" : ""}.
         </p>
       )}
 
       <p className="mb-3 text-sm text-ink-muted">
         {total === 1 ? "1 aviso" : `${total} avisos`} {rangePhrase(range)}
-        {candidate ? ` de candidatos que coinciden con "${candidate}"` : ""}.
+        {candidate ? ` de candidatos que coinciden con "${candidate}"` : ""}
+        {profileId ? ` de la vacante ${profiles.find((p) => p.id === profileId)?.label ?? ""}` : ""}
+        {pendingOnly ? ", solo WhatsApp pendientes de responder" : ""}.
       </p>
 
       {items.length === 0 ? (
         page > 1 && total > 0 ? (
           <EmptyState title="Esta página ya no tiene avisos" action={<Link href={href({})} className="text-sm font-medium text-forest hover:underline">Ir a la primera página</Link>} />
         ) : (
-          <EmptyState title="Sin notificaciones en este periodo" hint="Prueba con un periodo más amplio o quita la búsqueda." />
+          <EmptyState title={pendingOnly ? "Ningún WhatsApp pendiente de responder" : "Sin notificaciones en este periodo"} hint="Prueba con un periodo más amplio o quita los filtros." />
         )
       ) : (
         <Card padded={false}>

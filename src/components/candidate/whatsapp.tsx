@@ -2,11 +2,12 @@ import { Download, FileText, Image as ImageIcon, Mic, Video } from "lucide-react
 import type { ApplicationDetail, WaMessage } from "@/lib/queries/types";
 import { asJson } from "@/lib/domain/json";
 import { WA_FLOW_LABELS, WA_STATUS_LABELS } from "@/lib/labels";
-import { fmtDateTime, fmtTime, timeAgo } from "@/lib/format";
+import { fmtDate, fmtDateTime, fmtTime, timeAgo, todayLocal } from "@/lib/format";
 import { Pill } from "@/components/ui/pill";
 import { EmptyState } from "@/components/ui/empty-state";
 import { whaapyEnabled } from "@/lib/integrations/whaapy";
 import { MOCK } from "@/lib/mock";
+import { waAwaitingReply } from "@/lib/wa-pending";
 import { getCurrentUser } from "@/lib/dal";
 import { WhatsAppComposer } from "./whatsapp-composer";
 import { WhatsAppAiToggle } from "./whatsapp-ai-toggle";
@@ -55,8 +56,12 @@ export async function WhatsApp({ detail }: { detail: ApplicationDetail }) {
       <div className="lg:col-span-3">
         <div className="rounded-card border border-line bg-canvas p-4">
           <div className="space-y-3">
-            {conv.messages.map((m) => (
-              <Bubble key={m.id} message={m} applicationId={detail.application.id} hasCv={!!detail.candidate.cv_file_path} />
+            {conv.messages.map((m, i) => (
+              <div key={m.id}>
+                {/* Separador de día, como en WhatsApp: cada mensaje dice además su fecha y hora. */}
+                {(i === 0 || todayLocal(new Date(conv.messages[i - 1].created_at)) !== todayLocal(new Date(m.created_at))) && <DayDivider iso={m.created_at} />}
+                <Bubble message={m} applicationId={detail.application.id} hasCv={!!detail.candidate.cv_file_path} />
+              </div>
             ))}
             {conv.messages.length === 0 && <p className="py-6 text-center text-sm text-ink-muted">Sin mensajes.</p>}
           </div>
@@ -67,6 +72,7 @@ export async function WhatsApp({ detail }: { detail: ApplicationDetail }) {
       <aside className="space-y-4 lg:col-span-2">
         <div className="rounded-card border border-line bg-surface p-5">
           <div className="flex flex-wrap items-center gap-2">
+            {waAwaitingReply(conv) && <Pill tone="amber">Pendiente de responder</Pill>}
             <Pill tone="info">{WA_FLOW_LABELS[conv.flow]}</Pill>
             <Pill tone={conv.status === "open" ? "mint" : conv.status === "handoff" ? "amber" : "neutral"}>{WA_STATUS_LABELS[conv.status]}</Pill>
             <Pill tone={windowOpen ? "mint" : "neutral"}>{windowOpen ? "Ventana de 24 h abierta" : "Fuera de ventana: usar template"}</Pill>
@@ -142,13 +148,32 @@ function Bubble({ message: m, applicationId, hasCv }: { message: WaMessage; appl
             ))}
           </div>
         )}
-        <p className={`mt-1 text-[10px] ${outbound ? "text-forest/70" : "text-ink-faint"}`}>
+        <p className={`mt-1 text-[10px] ${outbound ? "text-forest/70" : "text-ink-faint"}`} title={fmtDateTime(m.created_at)}>
           {outbound && (m.sent_by === "agent" ? "IA · " : "Reclutador · ")}
-          {fmtTime(m.created_at)}
+          <time dateTime={m.created_at}>
+            {fmtDate(m.created_at)}, {fmtTime(m.created_at)}
+          </time>
           {outbound && ` · ${STATUS_TEXT[m.status]}`}
           {m.error && ` · ${m.error}`}
         </p>
       </div>
+    </div>
+  );
+}
+
+/** "Hoy", "Ayer" o "lunes 14 de diciembre" (con año si no es el actual), en la zona horaria de la app. */
+function DayDivider({ iso }: { iso: string }) {
+  const now = new Date();
+  const day = todayLocal(new Date(iso));
+  const label =
+    day === todayLocal(now)
+      ? "Hoy"
+      : day === todayLocal(new Date(now.getTime() - 86_400_000))
+        ? "Ayer"
+        : fmtDate(iso, { weekday: "long", day: "numeric", month: "long", ...(day.slice(0, 4) === todayLocal(now).slice(0, 4) ? {} : { year: "numeric" }) });
+  return (
+    <div className="my-3 flex justify-center">
+      <span className="rounded-full border border-line bg-surface px-3 py-0.5 inline-block text-[11px] font-medium text-ink-muted shadow-sm first-letter:uppercase">{label}</span>
     </div>
   );
 }

@@ -2,10 +2,11 @@
 
 import { useActionState, useState, type DragEvent } from "react";
 import { FileText, Upload } from "lucide-react";
-import { checkCandidatePhone, createCandidate, readCv, readCvWithAi, startCvUpload, type CandidateSearchHit } from "@/actions/candidates";
+import { checkCandidateEmail, checkCandidatePhone, createCandidate, readCv, readCvWithAi, startCvUpload, type CandidateSearchHit, type EmailMatch } from "@/actions/candidates";
 import { CandidateSearch } from "./candidate-search";
 import { AGE_MAX, AGE_MIN, type CvFields } from "@/lib/cv/parse";
 import { CandidateHistory } from "@/components/candidate/history";
+import { EmailMatches } from "@/components/candidate/email-matches";
 import type { CandidateHistoryRow } from "@/lib/queries/types";
 import { createClient } from "@/lib/supabase/client";
 import { CHANNEL_LABELS } from "@/lib/labels";
@@ -37,6 +38,7 @@ export function CandidateForm({ profiles, defaultProfileId, teams }: { profiles:
   const [cv, setCv] = useState<CvState>({ status: "idle" });
   const [dragging, setDragging] = useState(false);
   const [history, setHistory] = useState<CandidateHistoryRow[]>([]);
+  const [emailMatches, setEmailMatches] = useState<EmailMatch[]>([]);
   // Persona ya registrada elegida en "Buscar candidato": su CV ya está guardado.
   const [existing, setExisting] = useState<CandidateSearchHit | null>(null);
 
@@ -45,6 +47,11 @@ export function CandidateForm({ profiles, defaultProfileId, teams }: { profiles:
   /** ¿Esta persona ya estaba registrada? Se pregunta al salir del teléfono y cuando el CV lo llena. */
   async function lookup(phone: string) {
     setHistory(phone.replace(/\D/g, "").length >= 10 ? await checkCandidatePhone(phone) : []);
+  }
+
+  /** ¿El correo ya es de otra persona (con otro teléfono)? Solo avisa: hay correos compartidos. */
+  async function lookupEmail(email: string, phone: string) {
+    setEmailMatches(email.includes("@") ? await checkCandidateEmail(email, phone) : []);
   }
 
   /** Llena el formulario con una persona ya registrada. Al guardar se le agrega la postulación (el teléfono la identifica). */
@@ -62,12 +69,14 @@ export function CandidateForm({ profiles, defaultProfileId, teams }: { profiles:
     });
     setFromCv(new Set());
     setHistory(hit.history);
+    setEmailMatches([]);
     setExisting(hit);
   }
 
   function edit(field: Field, value: string) {
     // Con otro teléfono ya es otra persona.
     if (field === "phone") setExisting(null);
+    if (field === "email") setEmailMatches([]);
     setValues((v) => ({ ...v, [field]: value }));
     setFromCv((s) => new Set([...s].filter((f) => f !== field)));
   }
@@ -93,6 +102,8 @@ export function CandidateForm({ profiles, defaultProfileId, teams }: { profiles:
     setFromCv((s) => new Set([...s, ...applied.map(([k]) => k)]));
     const cvPhone = applied.find(([k]) => k === "phone")?.[1];
     if (cvPhone) void lookup(cvPhone);
+    const cvEmail = applied.find(([k]) => k === "email")?.[1];
+    if (cvPhone || cvEmail) void lookupEmail(cvEmail ?? values.email, cvPhone ?? values.phone);
 
     const notes = [
       read.note,
@@ -230,11 +241,24 @@ export function CandidateForm({ profiles, defaultProfileId, teams }: { profiles:
       <fieldset className="grid gap-4 border-t border-line pt-6 sm:grid-cols-2">
         <legend className="mb-3 text-sm font-semibold text-forest">Datos del candidato</legend>
         {input("full_name", "Nombre completo", { required: true, minLength: 3, placeholder: "María Fernanda López Ruiz" }, true)}
-        {input("phone", "Teléfono (WhatsApp)", { required: true, type: "tel", placeholder: "449 123 4567", onBlur: (e) => void lookup(e.target.value) })}
-        {input("email", "Correo", { type: "email", placeholder: "nombre@correo.com" })}
+        {input("phone", "Teléfono (WhatsApp)", {
+          required: true,
+          type: "tel",
+          placeholder: "449 123 4567",
+          onBlur: (e) => {
+            void lookup(e.target.value);
+            if (values.email) void lookupEmail(values.email, e.target.value);
+          },
+        })}
+        {input("email", "Correo", { type: "email", placeholder: "nombre@correo.com", onBlur: (e) => void lookupEmail(e.target.value, values.phone) })}
         {history.length > 0 && (
           <div className="sm:col-span-2">
             <CandidateHistory rows={history} />
+          </div>
+        )}
+        {emailMatches.length > 0 && (
+          <div className="sm:col-span-2">
+            <EmailMatches matches={emailMatches} />
           </div>
         )}
         {input("municipality", "Municipio", { placeholder: "Aguascalientes" })}
@@ -246,7 +270,7 @@ export function CandidateForm({ profiles, defaultProfileId, teams }: { profiles:
           Notas
           <textarea name="notes" rows={3} value={values.notes} onChange={(e) => edit("notes", e.target.value)} className={inputClass} placeholder="De dónde llegó, quién lo refirió, disponibilidad." />
         </label>
-        <p className="text-xs text-ink-faint sm:col-span-2">El teléfono identifica al candidato: si ya existe en el sistema, se le agrega esta postulación en lugar de duplicarlo.</p>
+        <p className="text-xs text-ink-faint sm:col-span-2">El teléfono identifica al candidato: si ya existe en el sistema, se le agrega esta postulación en lugar de duplicarlo. Si el correo ya es de otra persona, se avisa aquí.</p>
       </fieldset>
 
       {state?.error && (

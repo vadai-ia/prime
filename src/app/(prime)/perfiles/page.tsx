@@ -14,12 +14,20 @@ import { PROFILE_STATUS_LABELS, PROFILE_STATUS_TONES } from "@/lib/labels";
 import { fmtDate } from "@/lib/format";
 import { asJson, type IntakeForm } from "@/lib/domain/json";
 import type { Enums } from "@/lib/db/types";
+import { listSavedFilters } from "@/lib/queries/saved-filters";
+import { cleanQuery } from "@/lib/saved-filters";
+import { SavedFilters } from "@/components/filters/saved-filters";
+import { LiveSearch } from "@/components/ui/live-search";
+import { inputClass } from "@/components/ui/form";
 import { CreateProfileForm } from "./create-profile-form";
 import { ClientFilter } from "./client-filter";
 
 export const metadata: Metadata = { title: "Vacantes · Prime HR Innovation" };
 
 const STATUSES: Enums<"profile_status">[] = ["active", "paused", "intake", "closed"];
+
+/** Minúsculas y sin acentos, para que "tecnico" encuentre "Técnico". */
+const fold = (v: string) => v.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 
 function isStatus(value: unknown): value is Enums<"profile_status"> {
   return typeof value === "string" && (STATUSES as string[]).includes(value);
@@ -36,19 +44,34 @@ export default async function PerfilesPage(props: PageProps<"/perfiles">) {
   // Solo se acepta un cliente que el usuario puede ver; cualquier otro valor se ignora.
   const clientId = typeof params.client === "string" && clientOptions.some((c) => c.id === params.client) ? params.client : undefined;
   const clientName = clientOptions.find((c) => c.id === clientId)?.name;
-  const [profiles, intakes] = await Promise.all([listProfiles({ status, clientId }), listIntakes()]);
-  const withClient = (href: string) => (clientId ? `${href}${href.includes("?") ? "&" : "?"}client=${clientId}` : href);
+  const search = typeof params.q === "string" ? params.q.trim().slice(0, 80) : "";
+  const [allProfiles, intakes, saved] = await Promise.all([listProfiles({ status, clientId }), listIntakes(), listSavedFilters("perfiles")]);
+  // Búsqueda por puesto, cliente o zona.
+  const profiles = search ? allProfiles.filter((p) => fold(`${p.title} ${p.client_name} ${p.work_zone ?? ""}`).includes(fold(search))) : allProfiles;
+  const withClient = (href: string) => {
+    const extra = new URLSearchParams();
+    if (clientId) extra.set("client", clientId);
+    if (search) extra.set("q", search);
+    const qs = extra.toString();
+    return qs ? `${href}${href.includes("?") ? "&" : "?"}${qs}` : href;
+  };
+  const currentFilters = cleanQuery("perfiles", { client: clientId, status, q: search || undefined });
 
   return (
     <div className="mx-auto max-w-6xl">
       <PageHeader
         title="Vacantes"
-        subtitle={`${profiles.length} ${profiles.length === 1 ? "vacante" : "vacantes"}${clientName ? ` · ${clientName}` : ""}${status ? ` · ${PROFILE_STATUS_LABELS[status].toLowerCase()}` : ""}`}
+        subtitle={`${profiles.length} ${profiles.length === 1 ? "vacante" : "vacantes"}${clientName ? ` · ${clientName}` : ""}${status ? ` · ${PROFILE_STATUS_LABELS[status].toLowerCase()}` : ""}${search ? ` · "${search}"` : ""}`}
         actions={<ButtonLink href="/perfiles/levantamiento">Nuevo levantamiento</ButtonLink>}
       />
 
       <div className="mb-4 flex flex-wrap items-center gap-2">
         <ClientFilter clients={clientOptions} value={clientId} />
+        <form action="/perfiles" method="get">
+          {clientId && <input type="hidden" name="client" value={clientId} />}
+          {status && <input type="hidden" name="status" value={status} />}
+          <LiveSearch defaultValue={search} placeholder="Buscar puesto o zona" className={`${inputClass} w-48 py-1.5`} ariaLabel="Buscar vacante" />
+        </form>
         <FilterChip href={withClient("/perfiles")} active={!status}>
           Todas
         </FilterChip>
@@ -58,6 +81,8 @@ export default async function PerfilesPage(props: PageProps<"/perfiles">) {
           </FilterChip>
         ))}
       </div>
+
+      <SavedFilters page="perfiles" path="/perfiles" items={saved.items} current={currentFilters} missing={saved.missing} />
 
       {profiles.length === 0 ? (
         <EmptyState

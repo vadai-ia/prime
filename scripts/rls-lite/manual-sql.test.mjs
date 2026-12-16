@@ -501,5 +501,47 @@ if (OLD && existsSync(OLD)) {
   check("AA · 30 por segunda vez sigue completo", allOk(await runManual(db, MANUAL_30), 1));
 }
 
+// --- AB. 31 (correo repetido y filtros de notificaciones): sobre la base con todo lo anterior, dos veces, sin tocar datos
+{
+  const db = await boot({ upTo: "0046" });
+  const MANUAL_31 = readFileSync(new URL("../../supabase/manual/31_correo_repetido_filtros_notificaciones.sql", import.meta.url), "utf8");
+  const first = await runManual(db, MANUAL_31);
+  check("AB · 31: checklist completo", allOk(first, 3), missing(first));
+  const again = await errorOf(() => runManual(db, MANUAL_31));
+  check("AB · 31 por segunda vez no falla", !again, again ?? "");
+  check("AB · 31 por segunda vez sigue completo", allOk(await runManual(db, MANUAL_31), 3));
+}
+
+// --- AC. 32 (filtros guardados): sobre la base con todo lo anterior, dos veces, sin tocar datos
+{
+  const db = await boot({ upTo: "0047" });
+  const MANUAL_32 = readFileSync(new URL("../../supabase/manual/32_filtros_guardados.sql", import.meta.url), "utf8");
+  const first = await runManual(db, MANUAL_32);
+  check("AC · 32: checklist completo", allOk(first, 2), missing(first));
+  const [u] = (await db.query(`insert into auth.users (email, raw_app_meta_data) values ('x@t', '{"role":"recruiter"}') returning id`)).rows;
+  await db.query(`insert into public.saved_filters (user_id, page, name, query) values ($1, 'perfiles', 'Activas', 'status=active')`, [u.id]);
+  const again = await errorOf(() => runManual(db, MANUAL_32));
+  check("AC · 32 por segunda vez no falla", !again, again ?? "");
+  check("AC · 32 por segunda vez sigue completo", allOk(await runManual(db, MANUAL_32), 2));
+  const kept = await db.query(`select count(*)::int as n from public.saved_filters`);
+  check("AC · no borra filtros guardados", kept.rows[0].n === 1, JSON.stringify(kept.rows));
+}
+
+// --- AD. 33 (interruptor del correo de descarte): arranca apagado y volver a correrlo no lo apaga
+{
+  const db = await boot({ upTo: "0048" });
+  const MANUAL_33 = readFileSync(new URL("../../supabase/manual/33_interruptor_correo_descarte.sql", import.meta.url), "utf8");
+  await db.exec(`update public.message_templates set body = 'Texto editado {nombre}' where key = 'discard_email'`);
+  const first = await runManual(db, MANUAL_33);
+  check("AD · 33: checklist completo", allOk(first, 3), missing(first));
+  const off = await db.query(`select enabled, body from public.message_templates where key = 'discard_email'`);
+  check("AD · arranca apagado y conserva el texto", off.rows[0]?.enabled === false && off.rows[0]?.body === "Texto editado {nombre}", JSON.stringify(off.rows));
+  await db.exec(`update public.message_templates set enabled = true where key = 'discard_email'`);
+  const again = await errorOf(() => runManual(db, MANUAL_33));
+  check("AD · 33 por segunda vez no falla", !again, again ?? "");
+  const on = await db.query(`select enabled from public.message_templates where key = 'discard_email'`);
+  check("AD · no vuelve a apagar el que ya prendieron", on.rows[0]?.enabled === true, JSON.stringify(on.rows));
+}
+
 console.log(failed() === 0 ? "\nTodas las verificaciones pasaron." : `\n${failed()} verificaciones fallaron.`);
 process.exit(failed() === 0 ? 0 : 1);

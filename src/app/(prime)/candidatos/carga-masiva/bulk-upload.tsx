@@ -3,7 +3,7 @@
 import { useState, type DragEvent } from "react";
 import Link from "next/link";
 import { CheckCircle2, FileText, Loader2, Trash2, TriangleAlert, Upload, XCircle } from "lucide-react";
-import { checkCandidatePhone, createCandidateFromBulk, readCv, readCvWithAi, startCvUpload } from "@/actions/candidates";
+import { checkCandidateEmail, checkCandidatePhone, createCandidateFromBulk, readCv, readCvWithAi, startCvUpload } from "@/actions/candidates";
 import { createClient } from "@/lib/supabase/client";
 import { CHANNEL_LABELS } from "@/lib/labels";
 import { AGE_MAX, AGE_MIN } from "@/lib/cv/parse";
@@ -28,6 +28,7 @@ type Row = {
   values: Values;
   message?: string; // error de lectura o de alta, o aviso del CV
   history?: number; // vacantes en las que ya estaba registrado (por teléfono)
+  emailOwners?: string[]; // terminación del teléfono de otras personas registradas con el mismo correo
   applicationId?: string;
 };
 
@@ -86,8 +87,23 @@ export function BulkUpload({ profiles, defaultProfileId, withAi, teams }: { prof
       }
     }
     const values = { ...EMPTY, ...Object.fromEntries(Object.entries(fields).map(([k, v]) => [k, String(v)])) } as Values;
-    const history = values.phone ? (await checkCandidatePhone(values.phone)).length : 0;
-    patch(row.key, { status: "ready", values, message, history });
+    patch(row.key, { status: "ready", values, message, ...(await lookup(values)) });
+  }
+
+  /** Duplicados contra la base: el teléfono identifica a la persona; el correo de otra persona solo se avisa. */
+  async function lookup(values: Values): Promise<Pick<Row, "history" | "emailOwners">> {
+    const [history, owners] = await Promise.all([
+      values.phone ? checkCandidatePhone(values.phone) : [],
+      values.email ? checkCandidateEmail(values.email, values.phone) : [],
+    ]);
+    return { history: history.length, emailOwners: owners.map((o) => o.phone_last4) };
+  }
+
+  /** Al salir de teléfono o correo se vuelve a revisar: lo que leyó la IA pudo venir mal. */
+  async function recheck(key: string) {
+    const row = rows.find((r) => r.key === key);
+    if (!row || row.status !== "ready") return;
+    patch(key, await lookup(row.values));
   }
 
   /** Lee hasta READ_CONCURRENCY archivos a la vez para no saturar la IA ni el navegador. */
@@ -260,11 +276,11 @@ export function BulkUpload({ profiles, defaultProfileId, withAi, teams }: { prof
                           <FileText className="size-4 shrink-0 text-ink-faint" aria-hidden />
                           <span className="truncate">{r.fileName}</span>
                         </p>
-                        <RowStatus row={r} />
+                        <RowStatus row={r} batchDup={batchDuplicate(rows, r)} />
                       </td>
                       <td className="px-2 py-2">{cell("full_name", { placeholder: r.status === "ready" ? "Nombre completo" : "" })}</td>
-                      <td className="px-2 py-2">{cell("phone", { type: "tel", placeholder: r.status === "ready" ? "10 dígitos" : "" })}</td>
-                      <td className="px-2 py-2">{cell("email", { type: "email" })}</td>
+                      <td className="px-2 py-2">{cell("phone", { type: "tel", placeholder: r.status === "ready" ? "10 dígitos" : "", onBlur: () => void recheck(r.key) })}</td>
+                      <td className="px-2 py-2">{cell("email", { type: "email", onBlur: () => void recheck(r.key) })}</td>
                       <td className="px-2 py-2">{cell("municipality")}</td>
                       <td className="px-2 py-2">{cell("education_level")}</td>
                       <td className="px-2 py-2">{cell("age_reported", { inputMode: "numeric", pattern: "[0-9]{2}", maxLength: 2, autoComplete: "off", title: `De ${AGE_MIN} a ${AGE_MAX} años` })}</td>
@@ -313,7 +329,20 @@ export function BulkUpload({ profiles, defaultProfileId, withAi, teams }: { prof
   );
 }
 
-function RowStatus({ row: r }: { row: Row }) {
+const digits10 = (phone: string) => phone.replace(/\D/g, "").slice(-10);
+
+/** Otra fila del mismo lote con el mismo teléfono o correo: al dar de alta, la segunda se rechazaría o duplicaría. */
+function batchDuplicate(rows: Row[], r: Row): string | null {
+  if (r.status === "saved") return null;
+  const phone = digits10(r.values.phone);
+  const email = r.values.email.trim().toLowerCase();
+  const others = rows.filter((x) => x.key !== r.key && x.status !== "error");
+  if (phone.length === 10 && others.some((x) => digits10(x.values.phone) === phone)) return "Mismo teléfono que otra fila de esta carga: quita una";
+  if (email && others.some((x) => x.values.email.trim().toLowerCase() === email && digits10(x.values.phone) !== phone)) return "Mismo correo que otra fila de esta carga con otro teléfono";
+  return null;
+}
+
+function RowStatus({ row: r, batchDup }: { row: Row; batchDup: string | null }) {
   const base = "mt-1 flex items-start gap-1 text-xs";
   if (r.status === "queued") return <p className={`${base} text-ink-faint`}>En espera…</p>;
   if (r.status === "uploading" || r.status === "reading" || r.status === "saving") {
@@ -351,6 +380,10 @@ function RowStatus({ row: r }: { row: Row }) {
     r.history
       ? `Ya registrado (${r.history} ${r.history === 1 ? "postulación" : "postulaciones"}): se conservan los datos de su ficha y solo se llenan los vacíos. Corrige en la ficha con Editar datos.`
       : null,
+    r.emailOwners?.length
+      ? `Este correo ya es de ${r.emailOwners.length === 1 ? "otra persona registrada" : `${r.emailOwners.length} personas registradas`} (tel. con terminación ${r.emailOwners.join(", ")}). Si es la misma, corrige el teléfono para no duplicarla.`
+      : null,
+    batchDup,
     r.message ?? null,
   ].filter(Boolean);
   if (warnings.length === 0) return <p className={`${base} text-forest`}>Listo</p>;
