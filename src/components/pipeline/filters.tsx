@@ -16,8 +16,16 @@ export type PipelineFilterValues = {
   search?: string;
   /** Responsable del postulante o "sin-asignar" (solo admin). */
   ownerId?: string;
+  /** Solo los que escribieron por WhatsApp y nadie les ha contestado. */
+  pendingReply?: boolean;
+  /** Solo los que un admin pasó de un reclutador a otro. */
+  reassigned?: boolean;
+  /** "activity" (por omisión): dentro de cada etapa, el de actividad más reciente arriba, como WhatsApp. */
+  sort: "activity" | "stage";
   view: "kanban" | "lista";
 };
+
+const checkClass = "inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-line bg-surface px-3 py-2 text-sm text-ink shadow-sm has-[:checked]:border-leaf has-[:checked]:bg-mint/40";
 
 /** Formulario GET: funciona sin JavaScript y deja los filtros en la URL. */
 export function Filters({
@@ -74,11 +82,23 @@ export function Filters({
           ))}
         </select>
       )}
+      <label className={checkClass}>
+        <input type="checkbox" name="pendientes" value="1" defaultChecked={values.pendingReply} className="accent-forest" />
+        Pendientes de responder
+      </label>
+      <label className={checkClass}>
+        <input type="checkbox" name="reasignados" value="1" defaultChecked={values.reassigned} className="accent-forest" />
+        Reasignados
+      </label>
+      <select name="orden" defaultValue={values.sort === "stage" ? "etapa" : ""} className={selectClass} aria-label="Orden">
+        <option value="">Última actividad primero</option>
+        <option value="etapa">Último cambio de etapa primero</option>
+      </select>
       <LiveSearch defaultValue={values.search ?? ""} placeholder="Nombre o teléfono" className={`${selectClass} min-w-48 placeholder:text-ink-faint`} ariaLabel="Buscar" />
       <button type="submit" className="rounded-lg bg-forest px-3.5 py-2 text-sm font-medium text-on-forest transition hover:bg-forest-deep">
         Filtrar
       </button>
-      {(values.profileId || values.clientId || values.stage || values.discardReason || values.channel || values.search || values.ownerId) && (
+      {(values.profileId || values.clientId || values.stage || values.discardReason || values.channel || values.search || values.ownerId || values.pendingReply || values.reassigned || values.sort === "stage") && (
         <a href={`/candidatos?view=${values.view}`} className="text-sm text-ink-muted underline-offset-2 hover:text-forest hover:underline">
           Limpiar
         </a>

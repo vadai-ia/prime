@@ -1106,3 +1106,20 @@ Pedido del usuario: por ahora no avisarle al candidato cuando se le descarta.
 Pedido del usuario: además de la campana, un aviso arriba de la pantalla (a 40 px del borde) cuando llega una notificación ("WhatsApp de Ana López"), que se va solo a los 5 s (se pausa con el puntero encima), con X para cerrar y "Abrir notificación", que la marca como leída y lleva a lo que la detonó (`href`).
 
 - `src/components/layout/notification-toaster.tsx`, montado **una vez** en el layout (no dentro de la campana, que se monta dos veces). Escucha Realtime (0042) filtrado por `user_id`: el admin puede leer las de todos (0043) pero solo le salen las suyas. Inserciones y el aviso de WhatsApp que se actualiza con un mensaje nuevo (0041); marcar como leída no dispara aviso. Máximo 3 a la vez. Sin SQL nuevo.
+
+### 12.40 Pendientes de la reunión con Prime, migración 0050 (16 de diciembre de 2026)
+
+De la reunión del 16 dic se hizo todo lo que era código; lo de Meta, pagos e ideas a futuro sigue fuera.
+
+- **Sin duplicados.** El reclutador ya no puede dar de alta a alguien cuyo teléfono esté a nombre de otro (o sin responsable) ni a una persona nueva con un correo que ya existe: el alta individual y la carga masiva le dicen a nombre de quién está, y no lo dejan guardar. Solo un admin lo reasigna o lo agrega a otra vacante. Sus propios candidatos sí los puede postular a otra de sus vacantes. Al admin no se le bloquea (decide con el aviso, porque hay correos compartidos). Candado en la base: triggers `candidates_guard_duplicate` y `applications_guard_duplicate`, solo para el rol reclutador.
+- **Reasignados.** `applications.previous_recruiter_id` y `reassigned_at`, los escribe `app.guard_application_reassign`. Cuenta como reasignado pasar de un reclutador a otro, también si en medio quedó sin responsable (al quitar al anterior de la vacante). Asignar por primera vez a alguien que entró sin responsable no cuenta. Candidatos tiene la casilla "Reasignados" y la tarjeta muestra la marca con el nombre del anterior.
+- **Pendientes de responder en Candidatos.** `v_pipeline.wa_pending` (misma regla que `v_notifications`, 0047): marca en la tarjeta y la lista y casilla "Pendientes de responder".
+- **Orden por última actividad.** `v_pipeline.last_activity_at` = lo más reciente entre el último mensaje del candidato y el cambio de etapa. Es el orden por omisión dentro de cada etapa (como WhatsApp); "Último cambio de etapa primero" deja el orden anterior. Los filtros nuevos se guardan en "Mis filtros" y salen en Exportar.
+- **Descarte:** detalle u observaciones obligatorio (5 caracteres mínimo), en la ficha y en `setStage`.
+- **Tablero:** "Requiere tu atención" tiene "Ver todos" (`?atencion=todos`).
+- **Psicométrico:** el enlace de Psicotest es opcional. Al subir el PDF se encola `psych_parse`: Claude saca el coeficiente intelectual (COEFI), la integridad (INCEVAL), las escalas y rasgos, y el puntaje de cada mínimo de la vacante; `buildPsychFit` (`src/lib/domain/psych.ts`) arma el comparativo, el % de ajuste y un veredicto sugerido. No pone el veredicto: lo sigue capturando el reclutador. Probado sin PDF real.
+- **Expediente:** la fotografía reciente pasa a opcional.
+- **Evaluación de la vacante solo admin.** Pesos y umbral del CV, prefiltro y mínimos psicométricos: se quitaron las políticas de insert/update del reclutador (las sigue leyendo) y las acciones piden admin.
+- **Reportes → Por reclutador** (el reclutador ve "Mi avance"): vacantes activas, clientes, postulantes en proceso por etapa, contratados, descartados y, de los últimos 6 meses, recibidos · contratados · descartados por mes.
+- **"Traer de Whaapy" incompleto.** Solo pedía una página (100 mensajes) de una conversación, y si un mensaje ya estaba guardado en otra conversación toda la sincronización fallaba. Ahora pagina (hasta 2,000 por conversación), junta las conversaciones del número como +52 y +521 y salta los repetidos.
+- SQL manual: `supabase/manual/34_pendientes_reunion_16dic.sql`; pruebas en `scripts/rls-lite/meeting-dec16.test.mjs`, caso AE de `manual-sql.test.mjs` y `scripts/domain/psych.test.mjs`.

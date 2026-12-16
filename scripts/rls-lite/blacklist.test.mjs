@@ -96,8 +96,8 @@ const [removed] = await as(db, admin, () => q(`select * from public.unblacklist_
 check("el admin la quita y queda el historial", !!removed?.removed_at && removed?.removed_by === admin.id && removed?.removed_note === "Aclarado con el cliente");
 const twice = await as(db, admin, () => errorOf(() => q(`select public.unblacklist_candidate($1)`, [entry.id])));
 check("quitarla dos veces avisa", !!twice, twice ?? "sin error");
-const ok = await as(db, A, () => errorOf(() => q(`insert into public.applications (candidate_id, profile_id) values ($1, $2)`, [person, PZ])));
-check("ya fuera de la lista se puede postular", !ok, ok ?? "");
+const ok = await as(db, admin, () => errorOf(() => q(`insert into public.applications (candidate_id, profile_id) values ($1, $2)`, [person, PZ])));
+check("ya fuera de la lista se puede postular (el admin: tiene postulaciones de otro, 0050)", !ok, ok ?? "");
 const after = await as(db, "service", () => q(`select id, stage, discard_reason from public.applications where candidate_id = $1`, [person]));
 const stageOf = (id) => after.find((r) => r.id === id)?.stage;
 check("la que descartó la lista negra vuelve a Nuevo", stageOf(appX) === "new" && after.find((r) => r.id === appX)?.discard_reason === null, JSON.stringify(after.find((r) => r.id === appX)));

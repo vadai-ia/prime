@@ -29,6 +29,8 @@ type Row = {
   message?: string; // error de lectura o de alta, o aviso del CV
   history?: number; // vacantes en las que ya estaba registrado (por teléfono)
   emailOwners?: string[]; // terminación del teléfono de otras personas registradas con el mismo correo
+  takenBy?: string; // el teléfono ya está a nombre de otro reclutador (o sin responsable): al reclutador se le bloquea (0050)
+  emailTakenBy?: string; // responsable de la persona que ya tiene ese correo
   applicationId?: string;
 };
 
@@ -91,12 +93,19 @@ export function BulkUpload({ profiles, defaultProfileId, withAi, teams }: { prof
   }
 
   /** Duplicados contra la base: el teléfono identifica a la persona; el correo de otra persona solo se avisa. */
-  async function lookup(values: Values): Promise<Pick<Row, "history" | "emailOwners">> {
+  async function lookup(values: Values): Promise<Pick<Row, "history" | "emailOwners" | "takenBy" | "emailTakenBy">> {
     const [history, owners] = await Promise.all([
       values.phone ? checkCandidatePhone(values.phone) : [],
       values.email ? checkCandidateEmail(values.email, values.phone) : [],
     ]);
-    return { history: history.length, emailOwners: owners.map((o) => o.phone_last4) };
+    const other = history.find((h) => !h.is_mine);
+    const emailApp = owners.flatMap((o) => o.history)[0];
+    return {
+      history: history.length,
+      emailOwners: owners.map((o) => o.phone_last4),
+      takenBy: other ? (other.recruiter_name ?? "un administrador (sin responsable)") : undefined,
+      emailTakenBy: owners.length > 0 ? (emailApp?.recruiter_name ?? "un administrador (sin responsable)") : undefined,
+    };
   }
 
   /** Al salir de teléfono o correo se vuelve a revisar: lo que leyó la IA pudo venir mal. */
@@ -144,7 +153,10 @@ export function BulkUpload({ profiles, defaultProfileId, withAi, teams }: { prof
     patch(key, (r) => ({ values: { ...r.values, [field]: value } }));
   }
 
-  const ready = rows.filter((r) => (r.status === "ready" || r.status === "failed") && r.path && !missingRequired(r.values));
+  // Sin duplicados (reunión del 16 dic): el reclutador no da de alta a quien ya está a nombre de otro; el admin sí.
+  const isAdmin = teams !== null;
+  const blockedFor = (r: Row) => (isAdmin ? null : duplicateBlock(r));
+  const ready = rows.filter((r) => (r.status === "ready" || r.status === "failed") && r.path && !missingRequired(r.values) && !blockedFor(r));
   const reading = rows.some((r) => r.status === "queued" || r.status === "uploading" || r.status === "reading");
   const saved = rows.filter((r) => r.status === "saved");
 
@@ -276,7 +288,7 @@ export function BulkUpload({ profiles, defaultProfileId, withAi, teams }: { prof
                           <FileText className="size-4 shrink-0 text-ink-faint" aria-hidden />
                           <span className="truncate">{r.fileName}</span>
                         </p>
-                        <RowStatus row={r} batchDup={batchDuplicate(rows, r)} />
+                        <RowStatus row={r} batchDup={batchDuplicate(rows, r)} blocked={blockedFor(r)} />
                       </td>
                       <td className="px-2 py-2">{cell("full_name", { placeholder: r.status === "ready" ? "Nombre completo" : "" })}</td>
                       <td className="px-2 py-2">{cell("phone", { type: "tel", placeholder: r.status === "ready" ? "10 dígitos" : "", onBlur: () => void recheck(r.key) })}</td>
@@ -342,7 +354,15 @@ function batchDuplicate(rows: Row[], r: Row): string | null {
   return null;
 }
 
-function RowStatus({ row: r, batchDup }: { row: Row; batchDup: string | null }) {
+/** Mensaje de bloqueo para el reclutador: teléfono o correo ya registrados a nombre de otro. */
+function duplicateBlock(r: Row): string | null {
+  if (r.status === "saved") return null;
+  if (r.takenBy) return `Este teléfono ya está a nombre de ${r.takenBy}. Solo un administrador lo reasigna.`;
+  if (r.emailOwners?.length) return `Este correo ya está registrado (tel. con terminación ${r.emailOwners.join(", ")}) a nombre de ${r.emailTakenBy ?? "otro"}. Solo un administrador lo reasigna.`;
+  return null;
+}
+
+function RowStatus({ row: r, batchDup, blocked }: { row: Row; batchDup: string | null; blocked: string | null }) {
   const base = "mt-1 flex items-start gap-1 text-xs";
   if (r.status === "queued") return <p className={`${base} text-ink-faint`}>En espera…</p>;
   if (r.status === "uploading" || r.status === "reading" || r.status === "saving") {
@@ -363,6 +383,14 @@ function RowStatus({ row: r, batchDup }: { row: Row; batchDup: string | null }) 
             ver ficha
           </Link>
         </span>
+      </p>
+    );
+  }
+  if (blocked) {
+    return (
+      <p className={`${base} max-w-56 text-danger`}>
+        <XCircle className="mt-0.5 size-3 shrink-0" aria-hidden />
+        No se dará de alta: {blocked}
       </p>
     );
   }

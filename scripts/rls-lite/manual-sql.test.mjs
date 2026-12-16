@@ -543,5 +543,16 @@ if (OLD && existsSync(OLD)) {
   check("AD · no vuelve a apagar el que ya prendieron", on.rows[0]?.enabled === true, JSON.stringify(on.rows));
 }
 
+// --- AE. 34 (pendientes de la reunión del 16 dic): dos veces, sin tocar datos
+{
+  const db = await boot({ upTo: "0049" });
+  const MANUAL_34 = readFileSync(new URL("../../supabase/manual/34_pendientes_reunion_16dic.sql", import.meta.url), "utf8");
+  const first = await runManual(db, MANUAL_34);
+  check("AE · 34: checklist completo", allOk(first, 7), missing(first));
+  const again = await errorOf(() => runManual(db, MANUAL_34));
+  check("AE · 34 por segunda vez no falla", !again, again ?? "");
+  check("AE · 34 por segunda vez sigue completo", allOk(await runManual(db, MANUAL_34), 7));
+}
+
 console.log(failed() === 0 ? "\nTodas las verificaciones pasaron." : `\n${failed()} verificaciones fallaron.`);
 process.exit(failed() === 0 ? 0 : 1);

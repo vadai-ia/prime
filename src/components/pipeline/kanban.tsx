@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useOptimistic, useRef, useState, useTransition, type DragEvent } from "react";
+import { FollowUpPills } from "./follow-up-pills";
 import Link from "next/link";
 import { CalendarClock, ChevronLeft, ChevronRight } from "lucide-react";
 import { setStage } from "@/actions/applications";
@@ -274,6 +275,7 @@ function KanbanCard({ row, today, showOwner, isDragging, onDragStart, onDragEnd 
           </Pill>
         )}
         {row.wa_ai_paused && <Pill tone="neutral">IA apagada</Pill>}
+        <FollowUpPills row={row} />
         <HiredBadge badgeAt={row.hired_badge_at} hiredApplicationId={row.hired_application_id} applicationId={row.application_id} />
       </div>
     </Link>

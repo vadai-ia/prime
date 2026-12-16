@@ -106,7 +106,7 @@ export default async function PerfilDetailPage(props: PageProps<"/perfiles/[prof
         initial={tab}
         items={[
           { key: "descriptivo", label: "Descriptivo", content: <Descriptivo profile={profile} channels={channels} /> },
-          { key: "ia", label: "Evaluación IA", badge: profile.ai_config ? `v${profile.ai_config.version}` : "sin config", content: <EvaluacionIA config={profile.ai_config} profileId={profile.id} aiOn={aiEnabled()} /> },
+          { key: "ia", label: "Evaluación IA", badge: profile.ai_config ? `v${profile.ai_config.version}` : "sin config", content: <EvaluacionIA config={profile.ai_config} profileId={profile.id} aiOn={aiEnabled()} canEdit={session.role === "admin"} /> },
           { key: "levantamiento", label: "Levantamiento", badge: profile.intake ? (profile.intake.status === "generated" ? "generado" : "borrador") : undefined, content: <Levantamiento intake={profile.intake} /> },
           ...(suggestions
             ? [

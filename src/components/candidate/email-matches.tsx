@@ -8,7 +8,7 @@ import { fmtDate } from "@/lib/format";
  * Aviso del alta: el correo capturado ya es de otra persona registrada con otro teléfono. No bloquea
  * (hay correos compartidos): si es la misma persona, se busca con "Buscar candidato" o se usa su teléfono.
  */
-export function EmailMatches({ matches }: { matches: EmailMatch[] }) {
+export function EmailMatches({ matches, blocking = false }: { matches: EmailMatch[]; /** Reclutador: no puede guardar (0050). */ blocking?: boolean }) {
   if (matches.length === 0) return null;
   return (
     <section className="rounded-card border border-amber/40 bg-amber-soft px-5 py-4">
@@ -47,7 +47,7 @@ export function EmailMatches({ matches }: { matches: EmailMatch[] }) {
         ))}
       </ul>
       <p className="mt-2 text-xs text-ink-muted">
-        Si es la misma persona, usa el teléfono que ya tiene registrado (o búscala en &quot;Buscar candidato&quot;) para no duplicarla. Si es otra persona que comparte el correo, puedes guardar así.
+        {blocking ? "Un reclutador no puede dar de alta un correo que ya está registrado. Si es la misma persona, pide a un administrador que la reasigne; si es otra que comparte el correo, captúrala sin correo o pide a un administrador que la registre." : <>Si es la misma persona, usa el teléfono que ya tiene registrado (o búscala en &quot;Buscar candidato&quot;) para no duplicarla. Si es otra persona que comparte el correo, puedes guardar así.</>}
       </p>
     </section>
   );

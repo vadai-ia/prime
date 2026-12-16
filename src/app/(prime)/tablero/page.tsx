@@ -143,6 +143,15 @@ export default async function TableroPage(props: { searchParams: Promise<Search>
   const isAdmin = can(session.role, "manage_assignments");
   const sp = await props.searchParams;
   const recruiterParam = isAdmin && typeof sp.reclutador === "string" ? sp.reclutador : "";
+  // "Requiere tu atención" muestra 8; con ?atencion=todos, la lista completa (reunión del 16 dic).
+  const showAllAttention = sp.atencion === "todos";
+  const attentionHref = (all: boolean) => {
+    const params = new URLSearchParams();
+    for (const [k, v] of Object.entries(sp)) if (typeof v === "string" && k !== "atencion") params.set(k, v);
+    if (all) params.set("atencion", "todos");
+    const qs = params.toString();
+    return `/tablero${qs ? `?${qs}` : ""}`;
+  };
 
   const [user, allRows, allInterviews, profiles, staff, followups] = await Promise.all([
     getCurrentUser(),
@@ -234,14 +243,25 @@ export default async function TableroPage(props: { searchParams: Promise<Search>
             <TrendChart data={trend} unit={unit} />
           </Card>
 
-          <Card title="Requiere tu atención" subtitle="Lo que el agente no puede resolver solo" padded={false}>
+          <Card
+            title="Requiere tu atención"
+            subtitle={`Lo que el agente no puede resolver solo${attention.length > 0 ? ` · ${attention.length}` : ""}`}
+            padded={false}
+            action={
+              attention.length > 8 ? (
+                <Link href={attentionHref(!showAllAttention)} scroll={false} className="text-xs font-medium text-forest hover:underline">
+                  {showAllAttention ? "Ver menos" : `Ver todos (${attention.length})`}
+                </Link>
+              ) : undefined
+            }
+          >
             {attention.length === 0 ? (
               <div className="p-5">
                 <EmptyState title="Nada pendiente por ahora" hint="Las excepciones del prefiltro, documentos por revisar y conversaciones pausadas aparecen aquí." />
               </div>
             ) : (
               <ul className="divide-y divide-line">
-                {attention.slice(0, 8).map((r) => (
+                {(showAllAttention ? attention : attention.slice(0, 8)).map((r) => (
                   <li key={r.application_id}>
                     <Link href={`/candidatos/${r.application_id}`} className="flex items-center gap-3 px-5 py-3 transition hover:bg-canvas">
                       <Avatar name={r.full_name} size="sm" />
@@ -259,7 +279,13 @@ export default async function TableroPage(props: { searchParams: Promise<Search>
                     </Link>
                   </li>
                 ))}
-                {attention.length > 8 && <li className="px-5 py-2.5 text-xs text-ink-muted">Y {attention.length - 8} más.</li>}
+                {attention.length > 8 && (
+                  <li className="px-5 py-2.5 text-xs">
+                    <Link href={attentionHref(!showAllAttention)} scroll={false} className="font-medium text-forest hover:underline">
+                      {showAllAttention ? "Ver menos" : `Ver los ${attention.length - 8} restantes`}
+                    </Link>
+                  </li>
+                )}
               </ul>
             )}
           </Card>

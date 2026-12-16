@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { after } from "next/server";
 import { z } from "zod";
 import { assertStaff, UnauthorizedError } from "@/lib/dal";
 import { createClient } from "@/lib/supabase/server";
@@ -10,6 +11,8 @@ import { createUploadTicket, isOwnUpload, moveUpload, removeFile, type UploadTic
 import { whaapyEnabled } from "@/lib/integrations/whaapy";
 import { triggerWhatsApp } from "@/lib/whatsapp/trigger";
 import { enqueuePsychLink } from "@/lib/whatsapp/candidate-flows";
+import { aiEnabled } from "@/lib/ai/client";
+import { enqueue, runTaskNow } from "@/lib/queue/run";
 
 const BUCKET = "psychometrics";
 const MAX_BYTES = 32 * 1024 * 1024; // límite del bucket
@@ -43,7 +46,8 @@ function done(applicationId: string): PsychActionState {
 
 const sentSchema = z.object({
   application_id: z.string().uuid(),
-  test_link: z.string().trim().url("El enlace de Psicotest no es válido"),
+  // Opcional (reunión del 16 dic): a veces la evaluación se manda por fuera y solo se registra la fecha.
+  test_link: z.string().trim().url("El enlace de Psicotest no es válido").or(z.literal("")),
   due_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Fecha límite no válida").or(z.literal("")),
   send_whatsapp: z.boolean(),
 });
@@ -56,7 +60,7 @@ export async function savePsychSent(_prev: PsychActionState, formData: FormData)
     return { error: e instanceof UnauthorizedError ? e.message : "No autorizado" };
   }
   if (MOCK) return { error: MOCK_WRITE_ERROR };
-  const parsed = sentSchema.safeParse({ application_id: formData.get("application_id"), test_link: formData.get("test_link"), due_date: formData.get("due_date") ?? "", send_whatsapp: formData.get("send_whatsapp") === "on" });
+  const parsed = sentSchema.safeParse({ application_id: formData.get("application_id"), test_link: formData.get("test_link") ?? "", due_date: formData.get("due_date") ?? "", send_whatsapp: formData.get("send_whatsapp") === "on" });
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Datos no válidos" };
   const d = parsed.data;
 
@@ -64,20 +68,22 @@ export async function savePsychSent(_prev: PsychActionState, formData: FormData)
   if (!(await ownApplication(supabase, d.application_id))) return { error: "Candidato no encontrado" };
 
   const due_at = d.due_date ? zonedToUtcIso(d.due_date, "23:59") : null;
+  const test_link = d.test_link || null;
   const current = await latestTest(supabase, d.application_id);
   // Una evaluación ya con resultado no se pisa: un enlace nuevo es una evaluación nueva.
   const { data: saved, error } =
     current && current.status !== "parsed"
-      ? await supabase.from("psychometric_tests").update({ test_link: d.test_link, due_at, status: current.report_file_path ? "completed" : "sent" }).eq("id", current.id).select("id, status").single()
-      : await supabase.from("psychometric_tests").insert({ application_id: d.application_id, test_link: d.test_link, due_at, sent_at: new Date().toISOString(), status: "sent" }).select("id, status").single();
+      ? await supabase.from("psychometric_tests").update({ test_link, due_at, status: current.report_file_path ? "completed" : "sent" }).eq("id", current.id).select("id, status").single()
+      : await supabase.from("psychometric_tests").insert({ application_id: d.application_id, test_link, due_at, sent_at: new Date().toISOString(), status: "sent" }).select("id, status").single();
   if (error || !saved) return { error: error?.message ?? "No se pudo guardar la evaluación" };
 
   // Por WhatsApp (plan §12.22): una vez por enlace; si se corrige el enlace, sale el nuevo.
   let notice: string | undefined;
-  if (d.send_whatsapp && saved.status === "sent") {
+  if (d.send_whatsapp && saved.status === "sent" && !test_link) notice = "Envío guardado sin enlace: no se mandó nada por WhatsApp.";
+  else if (d.send_whatsapp && saved.status === "sent" && test_link) {
     if (!whaapyEnabled()) notice = "Enlace guardado. WhatsApp no está configurado: mándalo a mano.";
     else {
-      await triggerWhatsApp("enlace del psicométrico", (admin) => enqueuePsychLink(admin, saved.id, d.test_link));
+      await triggerWhatsApp("enlace del psicométrico", (admin) => enqueuePsychLink(admin, saved.id, test_link));
       notice = "Enlace guardado y enviado por WhatsApp (si ya se había mandado este mismo enlace, no se repite).";
     }
   }
@@ -120,18 +126,33 @@ export async function registerPsychReport(input: { applicationId: string; path: 
 
   const now = new Date().toISOString();
   const current = await latestTest(supabase, application.id);
-  const { error } = current
+  const { data: saved, error } = current
     ? await supabase
         .from("psychometric_tests")
         .update({ report_file_path: moved.path, completed_at: now, ...(current.status === "parsed" ? {} : { status: "completed" as const }) })
         .eq("id", current.id)
-    : await supabase.from("psychometric_tests").insert({ application_id: application.id, report_file_path: moved.path, completed_at: now, status: "completed" });
-  if (error) {
+        .select("id")
+        .single()
+    : await supabase.from("psychometric_tests").insert({ application_id: application.id, report_file_path: moved.path, completed_at: now, status: "completed" }).select("id").single();
+  if (error || !saved) {
     await removeFile(BUCKET, moved.path);
-    return { error: error.message };
+    return { error: error?.message ?? "No se pudo guardar el reporte" };
   }
   if (current?.report_file_path) await removeFile(BUCKET, current.report_file_path);
+  await queuePsychParse(saved.id, moved.path);
   return done(application.id);
+}
+
+/** Comparativo contra los mínimos de la vacante: la IA lee el PDF en la cola (tarea psych_parse). Sin IA, no pasa nada. */
+async function queuePsychParse(testId: string, path: string) {
+  if (!aiEnabled()) return;
+  try {
+    // La llave lleva el archivo: un PDF nuevo se vuelve a leer aunque el anterior siga en la cola.
+    const taskId = await enqueue("psych_parse", { test_id: testId }, { dedupeKey: `psych_parse:${testId}:${path}` });
+    after(() => runTaskNow(taskId).then(() => undefined, (e) => console.error("psych_parse", testId, e)));
+  } catch (e) {
+    console.error("psych_parse", testId, e);
+  }
 }
 
 const resultSchema = z.object({

@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { FollowUpPills } from "./follow-up-pills";
 import { CHANNEL_LABELS, DISCARD_REASON_LABELS, PREFILTER_LABELS, PREFILTER_TONES, PSYCH_VERDICT_LABELS, PSYCH_VERDICT_TONES } from "@/lib/labels";
 import type { PipelineRow } from "@/lib/queries/types";
 import { Avatar } from "@/components/ui/avatar";
@@ -66,6 +67,7 @@ export function PipelineList({ rows, showOwner = false }: { rows: PipelineRow[];
                         {row.discard_reason_key ? DISCARD_REASON_LABELS[row.discard_reason_key] : "Sin motivo"}
                       </span>
                     )}
+                    <FollowUpPills row={row} />
                     <HiredBadge badgeAt={row.hired_badge_at} hiredApplicationId={row.hired_application_id} applicationId={row.application_id} />
                   </div>
                 </td>

@@ -5,11 +5,11 @@ import { after } from "next/server";
 import { z } from "zod";
 import { assertStaff, UnauthorizedError, type Session } from "@/lib/dal";
 import { createClient } from "@/lib/supabase/server";
-import type { Tables, TablesInsert } from "@/lib/db/types";
+import type { Enums, Tables, TablesInsert } from "@/lib/db/types";
 import { MOCK, MOCK_WRITE_ERROR } from "@/lib/mock";
 import {
   getConversationByPhone,
-  listMessages,
+  listAllMessages,
   listTemplates,
   renderTemplate,
   sendMedia,
@@ -23,6 +23,7 @@ import {
   type OutboundMediaType,
   type SendResult,
   type WhaapyConversation,
+  type WhaapyMessage,
 } from "@/lib/integrations/whaapy";
 import { MEDIA_TYPES, mapMessageType, mapStatus, windowExpiry } from "@/lib/whatsapp/ingest";
 import { enqueue, runTaskNow } from "@/lib/queue/run";
@@ -357,13 +358,55 @@ export async function sendWhatsAppTemplate(applicationId: string, template: { na
 }
 
 /** Whaapy puede tener el móvil con el 1 de antes de 2019 (+521…). */
+type InsertedMessage = { id: string; whaapy_message_id: string | null; type: Enums<"wa_message_type">; direction: Enums<"wa_direction"> };
+
+/**
+ * Inserta por bloques. Un mensaje que ya existe (ya llegó por el webhook en ese momento, o está guardado en
+ * otra conversación del candidato) choca con el índice único de whaapy_message_id: ese bloque se reintenta
+ * uno por uno y se salta el repetido, en lugar de tirar toda la sincronización.
+ */
+async function insertMissing(supabase: Awaited<ReturnType<typeof createClient>>, rows: TablesInsert<"wa_messages">[]): Promise<{ rows: InsertedMessage[] } | { error: string }> {
+  const out: InsertedMessage[] = [];
+  for (let i = 0; i < rows.length; i += 100) {
+    const chunk = rows.slice(i, i + 100);
+    const { data, error } = await supabase.from("wa_messages").insert(chunk).select("id, whaapy_message_id, type, direction");
+    if (!error) {
+      out.push(...data);
+      continue;
+    }
+    if (error.code !== UNIQUE_VIOLATION) return { error: error.message };
+    for (const row of chunk) {
+      const one = await supabase.from("wa_messages").insert(row).select("id, whaapy_message_id, type, direction").single();
+      if (one.error && one.error.code !== UNIQUE_VIOLATION) return { error: one.error.message };
+      if (one.data) out.push(one.data);
+    }
+  }
+  return { rows: out };
+}
+
 async function findWhaapyConversation(phone: string): Promise<WhaapyConversation | null> {
   const found = await getConversationByPhone(phone);
   if (found || !/^\+52\d{10}$/.test(phone)) return found;
   return getConversationByPhone(`+521${phone.slice(3)}`);
 }
 
-/** Trae de Whaapy los últimos 100 mensajes con el candidato y guarda los que falten. */
+/**
+ * Las conversaciones de Whaapy con este número: la ya ligada y las que tenga como +52 y como +521 (Whaapy
+ * puede tener las dos; antes solo se usaba la primera que encontraba).
+ */
+async function whaapyConversationsFor(phone: string, linkedId: string | null): Promise<{ primary: WhaapyConversation | null; ids: string[] }> {
+  const variants = [phone];
+  if (/^\+52\d{10}$/.test(phone)) variants.push(`+521${phone.slice(3)}`);
+  else if (/^\+521\d{10}$/.test(phone)) variants.push(`+52${phone.slice(4)}`);
+  const found = (await Promise.all(variants.map((v) => getConversationByPhone(v)))).filter((c): c is WhaapyConversation => c !== null);
+  const ids = [...new Set([...(linkedId ? [linkedId] : []), ...found.map((c) => c.id)])];
+  return { primary: found[0] ?? null, ids };
+}
+
+/**
+ * Trae de Whaapy todo el historial con el candidato (todas sus conversaciones, todas las páginas) y guarda
+ * los mensajes que falten. Lo que ya esté guardado en cualquier conversación no se duplica ni hace fallar.
+ */
 export async function syncWhatsAppConversation(applicationId: string): Promise<WhatsAppResult> {
   const session = await guard();
   if (typeof session === "string") return { ok: false, error: session };
@@ -373,31 +416,43 @@ export async function syncWhatsAppConversation(applicationId: string): Promise<W
   const ctx = await loadContext(supabase, applicationId);
   if (typeof ctx === "string") return { ok: false, error: ctx };
 
-  let remote: WhaapyConversation | null;
-  let messages: Awaited<ReturnType<typeof listMessages>>["messages"];
+  let remoteId: string;
+  let messages: WhaapyMessage[];
+  let truncated = false;
   try {
-    remote = await findWhaapyConversation(ctx.candidate.phone_e164);
-    if (!remote) return { ok: false, error: "Whaapy todavía no tiene conversación con este número." };
-    messages = (await listMessages(remote.id, { limit: 100 })).messages;
+    const found = await whaapyConversationsFor(ctx.candidate.phone_e164, ctx.conv?.whaapy_conversation_id ?? null);
+    if (found.ids.length === 0) return { ok: false, error: "Whaapy todavía no tiene conversación con este número." };
+    remoteId = ctx.conv?.whaapy_conversation_id ?? found.primary?.id ?? found.ids[0]!;
+    const byId = new Map<string, WhaapyMessage>();
+    for (const id of found.ids) {
+      const page = await listAllMessages(id);
+      truncated ||= page.truncated;
+      for (const m of page.messages) byId.set(m.id, m);
+    }
+    messages = [...byId.values()];
   } catch (e) {
     return { ok: false, error: whaapyMessage(e) };
   }
 
   const conv = await ensureConversation(supabase, ctx);
   if (!conv.whaapy_conversation_id) {
-    const { error } = await supabase.from("wa_conversations").update({ whaapy_conversation_id: remote.id }).eq("id", conv.id);
+    const { error } = await supabase.from("wa_conversations").update({ whaapy_conversation_id: remoteId }).eq("id", conv.id);
     if (error && error.code !== UNIQUE_VIOLATION) return { ok: false, error: error.message };
   }
 
+  // Por bloques: con cientos de ids la URL de PostgREST se pasa de largo.
   const ids = messages.map((m) => m.id);
-  const { data: known } = ids.length
-    ? await supabase.from("wa_messages").select("id, whaapy_message_id, body").eq("conversation_id", conv.id).in("whaapy_message_id", ids)
-    : { data: [] };
-  const seen = new Set((known ?? []).map((k) => k.whaapy_message_id));
+  const known: { id: string; whaapy_message_id: string | null; body: string | null }[] = [];
+  for (let i = 0; i < ids.length; i += 100) {
+    const { data, error } = await supabase.from("wa_messages").select("id, whaapy_message_id, body").eq("conversation_id", conv.id).in("whaapy_message_id", ids.slice(i, i + 100));
+    if (error) return { ok: false, error: error.message };
+    known.push(...data);
+  }
+  const seen = new Set(known.map((k) => k.whaapy_message_id));
 
   // Filas que llegaron sin texto por el webhook (las respuestas de la IA de Whaapy): se completan.
   const remoteById = new Map(messages.map((m) => [m.id, m]));
-  for (const k of known ?? []) {
+  for (const k of known) {
     const m = k.whaapy_message_id ? remoteById.get(k.whaapy_message_id) : undefined;
     if (k.body || !m?.content) continue;
     const { error } = await supabase
@@ -419,8 +474,8 @@ export async function syncWhatsAppConversation(applicationId: string): Promise<W
     sent_by: m.direction === "inbound" ? null : m.sentByAi ? "agent" : "recruiter",
     created_at: m.timestamp ?? m.createdAt,
   }));
-  const { data: inserted, error } = rows.length ? await supabase.from("wa_messages").insert(rows).select("id, whaapy_message_id, type, direction") : { data: [], error: null };
-  if (error) return { ok: false, error: error.code === UNIQUE_VIOLATION ? "Llegaron mensajes al mismo tiempo; vuelve a intentarlo." : error.message };
+  const inserted = await insertMissing(supabase, rows);
+  if ("error" in inserted) return { ok: false, error: inserted.error };
 
   // Ventana de 24 h y últimos movimientos según el historial.
   const lastInbound = messages.filter((m) => m.direction === "inbound").map((m) => m.timestamp ?? m.createdAt).sort().pop();
@@ -433,7 +488,7 @@ export async function syncWhatsAppConversation(applicationId: string): Promise<W
   // Archivos entrantes: a wa-media por la cola, como los del webhook.
   const byId = new Map(missing.map((m) => [m.id, m]));
   const taskIds: string[] = [];
-  for (const row of inserted ?? []) {
+  for (const row of inserted.rows) {
     const url = row.whaapy_message_id ? byId.get(row.whaapy_message_id)?.mediaUrl : null;
     if (url && row.direction === "inbound" && MEDIA_TYPES.includes(row.type)) {
       taskIds.push(await enqueue("wa_media_fetch", { message_id: row.id, url }, { dedupeKey: `wa_media:${row.id}` }));
@@ -446,6 +501,7 @@ export async function syncWhatsAppConversation(applicationId: string): Promise<W
   }
 
   revalidatePath(`/candidatos/${applicationId}`);
-  const n = inserted?.length ?? 0;
-  return { ok: true, detail: n === 0 ? "Sin mensajes nuevos" : n === 1 ? "1 mensaje nuevo" : `${n} mensajes nuevos` };
+  const n = inserted.rows.length;
+  const summary = n === 0 ? "Sin mensajes nuevos" : n === 1 ? "1 mensaje nuevo" : `${n} mensajes nuevos`;
+  return { ok: true, detail: `${summary} (${messages.length} en Whaapy)${truncated ? ". Es una conversación muy larga: se trajeron los 2,000 más recientes." : ""}` };
 }

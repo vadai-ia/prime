@@ -31,10 +31,10 @@ export function PsychManual({ applicationId, testLink, dueDate, hasReport, verdi
     <div className="space-y-5 text-sm">
       <form action={sentAction} className="space-y-2">
         <input type="hidden" name="application_id" value={applicationId} />
-        <p className="text-xs font-semibold uppercase tracking-wide text-ink-muted">1. Enlace enviado</p>
+        <p className="text-xs font-semibold uppercase tracking-wide text-ink-muted">1. Evaluación enviada</p>
         <label className={labelClass}>
-          Enlace de Psicotest
-          <input name="test_link" type="url" required defaultValue={testLink ?? ""} placeholder="https://psicotest.mx/…" className={inputClass} />
+          Enlace de Psicotest <span className="font-normal text-ink-faint">(opcional)</span>
+          <input name="test_link" type="url" defaultValue={testLink ?? ""} placeholder="https://psicotest.mx/…" className={inputClass} />
         </label>
         <label className={labelClass}>
           Fecha límite
@@ -42,10 +42,10 @@ export function PsychManual({ applicationId, testLink, dueDate, hasReport, verdi
         </label>
         <label className="flex items-center gap-2 text-xs text-ink">
           <input name="send_whatsapp" type="checkbox" defaultChecked className="h-3.5 w-3.5 accent-forest" />
-          Mandar el enlace por WhatsApp (con recordatorios a las 12 y 48 horas si no la contesta)
+          Mandar el enlace por WhatsApp (con recordatorios a las 12 y 48 horas si no la contesta; solo si capturaste el enlace)
         </label>
         <button type="submit" disabled={sentPending} className={smallButton}>
-          {sentPending ? "Guardando…" : "Guardar enlace"}
+          {sentPending ? "Guardando…" : "Guardar envío"}
         </button>
         {sent?.error && <p role="alert" className="text-xs text-danger">{sent.error}</p>}
         {sent?.ok && sent.notice && <p className="text-xs text-ink-muted">{sent.notice}</p>}

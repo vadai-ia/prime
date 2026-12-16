@@ -39,6 +39,11 @@ export function CandidateForm({ profiles, defaultProfileId, teams }: { profiles:
   const [dragging, setDragging] = useState(false);
   const [history, setHistory] = useState<CandidateHistoryRow[]>([]);
   const [emailMatches, setEmailMatches] = useState<EmailMatch[]>([]);
+  // Sin duplicados (reunión del 16 dic): al reclutador no lo deja guardar si el teléfono es de alguien que
+  // lleva otro (o nadie) o si el correo ya está registrado; el admin decide con el aviso. El servidor lo revisa igual.
+  const isAdmin = teams !== null;
+  const takenBy = history.find((r) => !r.is_mine);
+  const blockedDuplicate = !isAdmin && (Boolean(takenBy) || emailMatches.length > 0);
   // Persona ya registrada elegida en "Buscar candidato": su CV ya está guardado.
   const [existing, setExisting] = useState<CandidateSearchHit | null>(null);
 
@@ -258,8 +263,16 @@ export function CandidateForm({ profiles, defaultProfileId, teams }: { profiles:
         )}
         {emailMatches.length > 0 && (
           <div className="sm:col-span-2">
-            <EmailMatches matches={emailMatches} />
+            <EmailMatches matches={emailMatches} blocking={!isAdmin} />
           </div>
+        )}
+        {blockedDuplicate && (
+          <p role="alert" className={`${alertErrorClass} sm:col-span-2`}>
+            {takenBy
+              ? `Este teléfono ya está registrado a nombre de ${takenBy.recruiter_name ?? "un administrador (sin responsable)"}.`
+              : "Este correo ya está registrado con otro teléfono."}{" "}
+            No se puede dar de alta otra vez: solo un administrador lo puede reasignar o agregar a otra vacante.
+          </p>
         )}
         {input("municipality", "Municipio", { placeholder: "Aguascalientes" })}
         {input("zone", "Zona o colonia", { placeholder: "Zona norte" })}
@@ -270,7 +283,9 @@ export function CandidateForm({ profiles, defaultProfileId, teams }: { profiles:
           Notas
           <textarea name="notes" rows={3} value={values.notes} onChange={(e) => edit("notes", e.target.value)} className={inputClass} placeholder="De dónde llegó, quién lo refirió, disponibilidad." />
         </label>
-        <p className="text-xs text-ink-faint sm:col-span-2">El teléfono identifica al candidato: si ya existe en el sistema, se le agrega esta postulación en lugar de duplicarlo. Si el correo ya es de otra persona, se avisa aquí.</p>
+        <p className="text-xs text-ink-faint sm:col-span-2">{isAdmin
+            ? "El teléfono identifica al candidato: si ya existe en el sistema, se le agrega esta postulación en lugar de duplicarlo. Si el correo ya es de otra persona, se avisa aquí."
+            : "Sin duplicados: si el teléfono o el correo ya están registrados a nombre de otro reclutador, no se puede guardar y un administrador lo reasigna."}</p>
       </fieldset>
 
       {state?.error && (
@@ -280,7 +295,7 @@ export function CandidateForm({ profiles, defaultProfileId, teams }: { profiles:
       )}
 
       <div className="flex justify-end">
-        <button type="submit" disabled={pending || busy} className={`${buttonPrimaryClass} w-auto`}>
+        <button type="submit" disabled={pending || busy || blockedDuplicate} className={`${buttonPrimaryClass} w-auto`}>
           {pending ? "Guardando…" : "Guardar candidato"}
         </button>
       </div>

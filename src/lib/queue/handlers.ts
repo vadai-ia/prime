@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { createAdminClient } from "@/lib/supabase/admin";
 import { aiEnabled } from "@/lib/ai/client";
 import { scoreApplicationCv } from "@/lib/ai/tasks/score-cv";
+import { parsePsychReport } from "@/lib/ai/tasks/parse-psych";
 import { scoreSuggestion, searchSuggestions } from "@/lib/ai/tasks/suggestions";
 import { downloadMedia, WhaapyError, whaapyEnabled } from "@/lib/integrations/whaapy";
 import { sendInterviewReminder, sweepTomorrowInterviews } from "@/lib/whatsapp/interview-reminder";
@@ -85,6 +86,19 @@ export function suggestionScoreKey(suggestionId: string): string {
 }
 
 export const HANDLERS = {
+  /** Lectura con IA del reporte de Psicotest al subir el PDF (reunión del 16 dic). La encola registerPsychReport. */
+  psych_parse: handler({
+    label: "Lectura del psicométrico",
+    payload: z.object({ test_id: z.string().uuid() }),
+    maxAttempts: 2,
+    async run({ test_id }) {
+      if (!aiEnabled()) return { ok: false, error: "La IA no está configurada (falta ANTHROPIC_API_KEY).", retry: false };
+      const result = await parsePsychReport(test_id);
+      if (result.ok) return { ok: true, detail: result.fitPct === null ? "sin mínimos comparables" : `ajuste ${result.fitPct}%` };
+      return { ok: false, error: result.error, retry: !result.permanent };
+    },
+  }),
+
   /** Score del CV al dar de alta un candidato (tasks.md §2). Lo encola createCandidate. */
   cv_score: handler({
     label: "Score del CV",

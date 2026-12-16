@@ -195,6 +195,24 @@ export async function listMessages(conversationId: string, opts: { limit?: numbe
   return { messages, hasMore: !!r.meta?.hasMore, oldestId: r.meta?.oldestMessageId ?? r.meta?.cursor ?? oldest?.id ?? null };
 }
 
+/**
+ * Todo el historial de una conversación, página por página (100 por página, hasta `maxPages`). Antes se
+ * pedía una sola página y las conversaciones largas quedaban incompletas (reunión del 16 dic). Se detiene
+ * si Whaapy repite el cursor, para no ciclarse.
+ */
+export async function listAllMessages(conversationId: string, maxPages = 20): Promise<{ messages: WhaapyMessage[]; truncated: boolean }> {
+  const all = new Map<string, WhaapyMessage>();
+  let before: string | undefined;
+  for (let page = 0; page < maxPages; page++) {
+    const r = await listMessages(conversationId, { limit: 100, before });
+    const fresh = r.messages.filter((m) => !all.has(m.id));
+    for (const m of fresh) all.set(m.id, m);
+    if (!r.hasMore || fresh.length === 0 || !r.oldestId || r.oldestId === before) return { messages: [...all.values()], truncated: false };
+    before = r.oldestId;
+  }
+  return { messages: [...all.values()], truncated: true };
+}
+
 export type WhaapyContact = {
   id: string;
   phone_number: string;

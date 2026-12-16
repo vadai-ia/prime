@@ -23,6 +23,12 @@ export type PipelineFilters = {
   includeDiscarded?: boolean;
   /** Responsable del postulante (0037); `NO_OWNER` = sin responsable. Solo le sirve al admin: al reclutador RLS ya le da solo los suyos. */
   ownerId?: string;
+  /** Solo los que escribieron por WhatsApp y nadie les ha contestado (0050, v_pipeline.wa_pending). */
+  pendingReply?: boolean;
+  /** Solo los que un admin pasó de un reclutador a otro (0050, reassigned_at). */
+  reassigned?: boolean;
+  /** "activity": dentro de cada etapa, primero quien tuvo actividad más reciente (su último mensaje o el cambio de etapa), como en WhatsApp. */
+  sort?: "stage" | "activity";
 };
 
 function applyFilters(rows: PipelineRow[], f: PipelineFilters): PipelineRow[] {
@@ -38,7 +44,12 @@ function applyFilters(rows: PipelineRow[], f: PipelineFilters): PipelineRow[] {
     })
     .filter((r) => !f.discardReason || (r.stage === "discarded" && (f.discardReason === NO_DISCARD_REASON ? !r.discard_reason_key : r.discard_reason_key === f.discardReason)))
     .filter((r) => !f.ownerId || ownedBy(r, f.ownerId))
-    .sort((a, b) => (a.stage_order ?? 0) - (b.stage_order ?? 0) || (b.stage_changed_at ?? "").localeCompare(a.stage_changed_at ?? ""));
+    .filter((r) => !f.pendingReply || r.wa_pending === true)
+    .filter((r) => !f.reassigned || !!r.reassigned_at)
+    .sort((a, b) => {
+      const key = f.sort === "activity" ? "last_activity_at" : "stage_changed_at";
+      return (a.stage_order ?? 0) - (b.stage_order ?? 0) || (b[key] ?? "").localeCompare(a[key] ?? "");
+    });
 }
 
 /** Kanban, lista y tablero (plan §3.11). Solo staff. */
@@ -62,7 +73,12 @@ export async function listPipeline(filters: PipelineFilters = {}): Promise<Pipel
 const PAGE_SIZE = 1000;
 
 function pipelineQuery(supabase: Awaited<ReturnType<typeof createClient>>, filters: PipelineFilters) {
-  let query = supabase.from("v_pipeline").select("*").order("stage_order").order("stage_changed_at", { ascending: false }).order("application_id");
+  let query = supabase
+    .from("v_pipeline")
+    .select("*")
+    .order("stage_order")
+    .order(filters.sort === "activity" ? "last_activity_at" : "stage_changed_at", { ascending: false, nullsFirst: false })
+    .order("application_id");
   if (filters.profileId) query = query.eq("profile_id", filters.profileId);
   if (filters.clientId) query = query.eq("client_id", filters.clientId);
   if (filters.stage) query = query.eq("stage", filters.stage);
@@ -78,6 +94,8 @@ function pipelineQuery(supabase: Awaited<ReturnType<typeof createClient>>, filte
   }
   if (filters.ownerId === NO_OWNER) query = query.is("assigned_recruiter_id", null);
   else if (filters.ownerId) query = query.eq("assigned_recruiter_id", filters.ownerId);
+  if (filters.pendingReply) query = query.eq("wa_pending", true);
+  if (filters.reassigned) query = query.not("reassigned_at", "is", null);
   return query;
 }
 

@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { assertStaff, UnauthorizedError } from "@/lib/dal";
+import { assertAdmin, assertStaff, UnauthorizedError } from "@/lib/dal";
 import { createClient } from "@/lib/supabase/server";
 import { MOCK_CORE, MOCK_PIPELINE, MOCK_WRITE_ERROR } from "@/lib/mock";
 import { aiEnabled } from "@/lib/ai/client";
@@ -28,6 +28,16 @@ async function staffOrError(): Promise<string | null> {
   }
 }
 
+/** La evaluación de la vacante (pesos, umbral, prefiltro, mínimos) la cambia solo un admin (0050, reunión del 16 dic). */
+async function adminOrError(): Promise<string | null> {
+  try {
+    await assertAdmin();
+    return null;
+  } catch (e) {
+    return e instanceof UnauthorizedError ? "Solo un administrador cambia la evaluación de la vacante." : "No autorizado";
+  }
+}
+
 type ConfigSection = Exclude<ProfileEditSection, "description">;
 
 /**
@@ -45,7 +55,7 @@ async function saveConfig(supabase: Supabase, profileId: string, section: Config
   const { error } = current
     ? await supabase.from("job_profile_ai_configs").update(row).eq("profile_id", profileId)
     : await supabase.from("job_profile_ai_configs").insert({ ...row, profile_id: profileId });
-  if (error) return { error: error.code === "42501" ? "No tienes asignada esta vacante." : error.message };
+  if (error) return { error: error.code === "42501" ? "Solo un administrador cambia la evaluación de la vacante." : error.message };
   await logProfileEdit(supabase, profileId, { section, version });
   return { version };
 }
@@ -54,7 +64,7 @@ const profileIdSchema = z.string().uuid("Vacante no válida");
 
 /** Botón "Generar con IA" de la pestaña Evaluación IA: propone pesos, umbral, reglas, preguntas y mínimos. */
 export async function generateEvaluation(_prev: AiActionState, formData: FormData): Promise<AiActionState> {
-  const denied = await staffOrError();
+  const denied = await adminOrError();
   if (denied) return { error: denied };
   if (MOCK_CORE) return { error: MOCK_WRITE_ERROR };
   if (!aiEnabled()) return { error: NO_AI };
@@ -93,7 +103,7 @@ const weightsSchema = z.object({
 
 /** Edición a mano de los pesos del CV y del umbral. Los pesos deben sumar exactamente 100. */
 export async function saveCvWeights(_prev: AiActionState, formData: FormData): Promise<AiActionState> {
-  const denied = await staffOrError();
+  const denied = await adminOrError();
   if (denied) return { error: denied };
   if (MOCK_CORE) return { error: MOCK_WRITE_ERROR };
 
@@ -159,7 +169,7 @@ const isError = (v: unknown): v is { error: string } => typeof v === "object" &&
  * El sueldo máximo puede ser bloqueo o solo alerta (`salary_is_blocking`, migración 0026).
  */
 export async function savePrefilterRules(_prev: AiActionState, formData: FormData): Promise<AiActionState> {
-  const denied = await staffOrError();
+  const denied = await adminOrError();
   if (denied) return { error: denied };
   if (MOCK_CORE) return { error: MOCK_WRITE_ERROR };
 
@@ -200,7 +210,7 @@ export async function savePrefilterRules(_prev: AiActionState, formData: FormDat
 
 /** Preguntas del prefiltro a mano, en el orden en que llegan del formulario. Pueden quedar cero. */
 export async function savePrefilterQuestions(_prev: AiActionState, formData: FormData): Promise<AiActionState> {
-  const denied = await staffOrError();
+  const denied = await adminOrError();
   if (denied) return { error: denied };
   if (MOCK_CORE) return { error: MOCK_WRITE_ERROR };
 
@@ -227,7 +237,7 @@ export async function savePrefilterQuestions(_prev: AiActionState, formData: For
  * (más bajo): por debajo de él el veredicto es "No recomendado" aunque el resto cumpla.
  */
 export async function savePsychMinimums(_prev: AiActionState, formData: FormData): Promise<AiActionState> {
-  const denied = await staffOrError();
+  const denied = await adminOrError();
   if (denied) return { error: denied };
   if (MOCK_CORE) return { error: MOCK_WRITE_ERROR };
 

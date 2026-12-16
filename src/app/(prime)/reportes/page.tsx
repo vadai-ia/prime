@@ -13,6 +13,8 @@ import { EMAIL_KINDS, type EmailKind } from "./email-preview";
 import { utcIsoToZoned, zonedToUtcIso } from "@/lib/domain/time";
 import { addDays } from "@/lib/email/schedule";
 import { fmtDate } from "@/lib/format";
+import { getRecruiterReport } from "@/lib/queries/recruiter-report";
+import { RecruitersSection } from "./recruiters";
 
 export const metadata: Metadata = { title: "Reportes · Prime HR Innovation" };
 
@@ -40,7 +42,7 @@ export default async function ReportesPage(props: { searchParams: Promise<Search
   const correo = one(sp.correo);
   const emailKind: EmailKind = EMAIL_KINDS.find((k) => k.key === correo)?.key ?? "interno";
 
-  const [clients, profiles, funnelRows, channelRows, durationRows, discardRows, prefilterRows, runs, insights] = await Promise.all([
+  const [clients, profiles, funnelRows, channelRows, durationRows, discardRows, prefilterRows, runs, insights, recruiterReport] = await Promise.all([
     listClients({ includeInactive: true }),
     listProfiles(clientId ? { clientId } : {}),
     getFunnel(filters),
@@ -50,6 +52,7 @@ export default async function ReportesPage(props: { searchParams: Promise<Search
     getPrefilterFailures(filters),
     listReportRuns(from || to ? 200 : 30, { from, to }),
     session.role === "admin" ? listInsights() : Promise.resolve([]),
+    getRecruiterReport(),
   ]);
 
   const funnel = aggregateFunnel(funnelRows);
@@ -68,6 +71,7 @@ export default async function ReportesPage(props: { searchParams: Promise<Search
     { key: "tiempos", label: "Tiempos por etapa", content: <TiemposSection durations={durations} /> },
     { key: "descartes", label: "Motivos de descarte", badge: discards.total, content: <DescartesSection {...discards} /> },
     { key: "prefiltro", label: "Prefiltro", content: <PrefiltroSection rows={prefilter} /> },
+    { key: "reclutadores", label: session.role === "admin" ? "Por reclutador" : "Mi avance", content: <RecruitersSection rows={recruiterReport.rows} months={recruiterReport.months} /> },
     { key: "vista-previa", label: "Vista previa de correos", content: <EmailPreviewSection kind={emailKind} clientId={clientId} role={session.role} email={session.email} sendDate={envio} today={today} /> },
     { key: "correos", label: "Correos enviados", badge: runs.length, content: <CorreosSection runs={runs} /> },
     ...(session.role === "admin" ? [{ key: "inteligencia", label: "Inteligencia interna", badge: insights.length, content: <InsightsSection insights={insights} /> }] : []),

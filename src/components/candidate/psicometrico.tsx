@@ -48,6 +48,8 @@ export function Psicometrico({ detail }: { detail: ApplicationDetail }) {
   // Veredicto capturado a mano: hay resultado, pero no escalas ni resumen leídos del PDF.
   const hasScales = fitRows.length > 0;
   const hasSummary = Object.keys(parsed).length > 0;
+  // Sugerencia para el reclutador mientras no capture el veredicto: falla una bloqueante → no recomendable.
+  const suggested = hasScales ? (fitRows.some((r) => r.blocking) ? "not_recommended" : fitRows.every((r) => r.ok) ? "fit" : "fit_with_reservations") : null;
 
   return (
     <div className="grid gap-5 lg:grid-cols-5">
@@ -74,8 +76,12 @@ export function Psicometrico({ detail }: { detail: ApplicationDetail }) {
           )}
         </Card>
 
-        {isParsed ? (
-          <Card title="Ajuste contra los mínimos del perfil" subtitle="Escalas del reporte comparadas con job_profile_ai_configs">
+        {isParsed || hasScales ? (
+          <Card
+            title="Comparativo contra los mínimos de la vacante"
+            subtitle={hasScales ? "Resultados que la IA leyó del PDF de Psicotest, contra los mínimos de la evaluación de la vacante" : "Escalas del reporte comparadas con los mínimos de la vacante"}
+            action={!psych.verdict && suggested ? <Pill tone={PSYCH_VERDICT_TONES[suggested]}>Sugerido: {PSYCH_VERDICT_LABELS[suggested]}</Pill> : undefined}
+          >
             <div className="flex flex-col gap-5 sm:flex-row">
               {psych.fit_pct !== null && (
                 <div className="shrink-0">
@@ -121,13 +127,26 @@ export function Psicometrico({ detail }: { detail: ApplicationDetail }) {
 
       <div className="space-y-5 lg:col-span-2">
         {manual}
-        {isParsed && hasSummary && (
-          <Card title="Resumen del reporte">
+        {hasSummary && (
+          <Card title="Resultados clave del reporte" subtitle="Leídos por la IA del PDF: revísalos contra el reporte">
             {parsed.iq !== undefined && (
               <div className="flex items-baseline gap-2">
                 <span className="text-3xl font-semibold text-forest">{parsed.iq}</span>
                 <span className="text-sm text-ink-muted">CI · {parsed.iq_level ?? "—"}</span>
               </div>
+            )}
+            {(parsed.coleibor?.length ?? 0) > 0 && (
+              <details className="mt-3 text-sm">
+                <summary className="cursor-pointer text-xs font-semibold uppercase tracking-wide text-ink-muted">Todas las escalas ({parsed.coleibor!.length})</summary>
+                <ul className="mt-2 divide-y divide-line">
+                  {parsed.coleibor!.map((x) => (
+                    <li key={x.scale} className="flex justify-between py-1">
+                      <span className="text-ink">{x.scale}</span>
+                      <span className="font-medium text-ink">{x.score}</span>
+                    </li>
+                  ))}
+                </ul>
+              </details>
             )}
             {parsed.cacter && <p className="mt-2 text-sm text-ink-muted">Temperamento: {parsed.cacter}</p>}
 

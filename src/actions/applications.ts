@@ -44,6 +44,8 @@ export async function setStage(_prev: ActionState, formData: FormData): Promise<
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Datos no válidos" };
   // Descartar a mano pide el motivo: sin él, el filtro por motivo de Candidatos y los reportes no sirven.
   if (parsed.data.stage === "discarded" && !parsed.data.discardKey) return { error: "Elige el motivo del descarte" };
+  // Reunión del 16 dic: todo descarte lleva el detalle de por qué (queda en el historial y en discard_reason).
+  if (parsed.data.stage === "discarded" && (parsed.data.reason?.length ?? 0) < 5) return { error: "Escribe el detalle u observaciones del descarte" };
   if (MOCK) return { error: MOCK_WRITE_ERROR };
 
   const supabase = await createClient();

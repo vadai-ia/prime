@@ -66,3 +66,18 @@ export const IntakeExtractOutput = z.object({
   is_job_description: z.boolean(),
 });
 export type IntakeExtractOutput = z.infer<typeof IntakeExtractOutput>;
+
+// Resultados clave del reporte de Psicotest y el puntaje que corresponde a cada mínimo de la vacante.
+export const PsychParseOutput = z.object({
+  iq: z.number().nullable(),
+  iq_level: z.string().nullable(),
+  inceval: z.object({ trust: z.number(), honesty: z.number(), ethics: z.number() }).nullable(),
+  scales: z.array(z.object({ scale: z.string(), score: z.number() })),
+  cibain_high: z.array(z.string()),
+  cibain_low: z.array(z.string()),
+  cacter: z.string().nullable(),
+  ciesman_low: z.array(z.string()),
+  minimum_scores: z.array(z.object({ scale: z.string(), score: z.number().nullable() })),
+  is_report: z.boolean(),
+});
+export type PsychParseOutput = z.infer<typeof PsychParseOutput>;

@@ -93,7 +93,7 @@ function mkApplication(p: Partial<Application> & Pick<Application, "id" | "candi
     cv_score_breakdown: null, cv_score_version: null, cv_scored_at: null, cv_ai_rationale: null, ai_note: null, discard_reason_key: null, discard_reason: null,
     discarded_from_stage: null, discarded_by: null, discarded_by_user_id: null, discarded_at: null, client_decision: null, client_decision_at: null,
     client_decision_by: null, client_decision_comment: null, hired_at: null, agreed_salary: null, confirmation_sheet_path: null, confirmation_signed_at: null,
-    start_date: null, import_batch_id: null, assigned_recruiter_id: null, assigned_at: null, created_at: daysAgo(1), updated_at: daysAgo(1), ...p,
+    start_date: null, import_batch_id: null, assigned_recruiter_id: null, assigned_at: null, previous_recruiter_id: null, reassigned_at: null, created_at: daysAgo(1), updated_at: daysAgo(1), ...p,
   };
 }
 function mkInterview(p: Partial<Interview> & Pick<Interview, "id" | "application_id" | "type">): Interview {
@@ -507,7 +507,7 @@ export const documentTypes: DocumentType[] = [
   { key: "comprobante_estudios", label: "Comprobante de estudios", required: true, sort_order: 70, accepts: ["image", "pdf"], validation_hints: "Certificado, título o cédula" },
   { key: "carta_recomendacion_1", label: "Carta de recomendación 1", required: true, sort_order: 80, accepts: ["image", "pdf"], validation_hints: "Con nombre, teléfono y firma" },
   { key: "carta_recomendacion_2", label: "Carta de recomendación 2", required: true, sort_order: 90, accepts: ["image", "pdf"], validation_hints: "Con nombre, teléfono y firma" },
-  { key: "fotografia", label: "Fotografía reciente", required: true, sort_order: 100, accepts: ["image"], validation_hints: "Fondo claro, rostro visible" },
+  { key: "fotografia", label: "Fotografía reciente", required: false, sort_order: 100, accepts: ["image"], validation_hints: "Fondo claro, rostro visible" },
 ];
 
 const DOC_KEYS = documentTypes.map((d) => d.key);
@@ -662,6 +662,11 @@ function toPipelineRow(a: Application): PipelineRow {
     docs_required: documentTypes.filter((d) => d.required).length, wa_ai_paused: wc?.ai_paused ?? null, wa_status: wc?.status ?? null, wa_last_inbound_at: wc?.last_inbound_at ?? null,
     assigned_recruiter_id: a.assigned_recruiter_id, assigned_recruiter_name: users.find((u) => u.id === a.assigned_recruiter_id)?.full_name ?? null,
     hired_badge_at: hiredApp?.hired_at ?? null, hired_application_id: hiredApp?.id ?? null,
+    wa_last_outbound_at: wc?.last_outbound_at ?? null,
+    wa_pending: !!wc?.last_inbound_at && (!wc.last_outbound_at || wc.last_inbound_at > wc.last_outbound_at),
+    last_activity_at: wc?.last_inbound_at && wc.last_inbound_at > a.stage_changed_at ? wc.last_inbound_at : a.stage_changed_at,
+    reassigned_at: a.reassigned_at, previous_recruiter_id: a.previous_recruiter_id,
+    previous_recruiter_name: users.find((u) => u.id === a.previous_recruiter_id)?.full_name ?? null,
   };
 }
 

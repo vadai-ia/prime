@@ -132,8 +132,8 @@ export function StageActions({
             </select>
           </label>
           <label className={`${labelClass} mt-3`}>
-            Detalle
-            <textarea name="reason" rows={3} maxLength={500} placeholder="Nota interna: no se le manda al candidato" className={inputClass} />
+            Detalle u observaciones (obligatorio)
+            <textarea name="reason" rows={3} minLength={5} maxLength={500} required placeholder="Por qué se descarta. Nota interna: no se le manda al candidato" className={inputClass} />
           </label>
           {!discardEmailOn ? (
             <p className="mt-3 text-xs text-ink-faint">No se le avisa al candidato: el correo de descarte está apagado (lo prende un admin en Configuración → Mensajes).</p>

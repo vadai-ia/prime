@@ -7,6 +7,13 @@ Escrito el 29 de octubre de 2026; actualizado el **18 de noviembre**. **Léelo p
 
 > Lista de pendientes al día: **`importante.md`**.
 
+## 16 dic (cierre): pendientes de la reunión con Prime (sin commit, sin aplicar en producción)
+
+- Todo lo de código de la reunión (plan §12.40): sin duplicados para el reclutador, filtro "Reasignados", "Pendientes de responder" y orden por última actividad en Candidatos, detalle obligatorio al descartar, "Ver todos" en el Tablero, enlace de Psicotest opcional y comparativo del PDF con IA, fotografía opcional, evaluación de la vacante solo admin, Reportes → Por reclutador y "Traer de Whaapy" con todo el historial.
+- Migración 0050. **Correr `supabase/manual/34_pendientes_reunion_16dic.sql` antes de desplegar** (Candidatos lee las columnas nuevas de `v_pipeline`).
+- Probar con PDF reales de Psicotest la lectura con IA, y "Traer de Whaapy" con una conversación larga.
+- Typecheck, eslint, `db:rls-lite` (18 suites), `test:domain` y build pasan.
+
 ## 16 dic (noche): correo de descarte apagado (sin commit)
 
 - Los SQL 24 a 32 ya están corridos (el usuario corrió además el 0047 suelto; se arregló con `drop view v_notifications` antes del 28).

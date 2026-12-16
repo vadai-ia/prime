@@ -1,7 +1,7 @@
 /** Qué parámetros de la URL cuentan como filtro en cada página (0048). Lo demás (página, pestaña) no se guarda. */
 export const FILTER_KEYS = {
   perfiles: ["client", "status", "q"],
-  candidatos: ["client", "profile", "stage", "motivo", "channel", "q", "responsable", "view"],
+  candidatos: ["client", "profile", "stage", "motivo", "channel", "q", "responsable", "pendientes", "reasignados", "orden", "view"],
 } as const;
 
 export type FilterPage = keyof typeof FILTER_KEYS;

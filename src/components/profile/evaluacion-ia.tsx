@@ -19,8 +19,14 @@ function EditDetails({ label, children }: { label: string; children: React.React
 }
 
 /** Pestaña "Evaluación IA": reglas de prefiltro, pesos del CV, preguntas y mínimos psicométricos. */
-export function EvaluacionIA({ config, profileId, aiOn }: { config: AiConfig | null; profileId: string; aiOn: boolean }) {
-  const generate = (
+export function EvaluacionIA({ config, profileId, aiOn, canEdit }: { config: AiConfig | null; profileId: string; aiOn: boolean; canEdit: boolean }) {
+  // Solo un admin la cambia (0050, reunión del 16 dic): se homologa entre el equipo. El reclutador la consulta.
+  const readOnlyNote = <p className="text-sm text-ink-muted">Solo un administrador genera o cambia la evaluación de la vacante (pesos, umbral, prefiltro y mínimos).</p>;
+  const generate = !canEdit ? (
+    <Card title="Evaluación automática" subtitle="Pesos y umbral del CV, reglas y preguntas del prefiltro y mínimos psicométricos" className="lg:col-span-2">
+      {readOnlyNote}
+    </Card>
+  ) : (
     <Card title="Evaluación automática" subtitle="Pesos y umbral del CV, reglas y preguntas del prefiltro y mínimos psicométricos" className="lg:col-span-2">
       <GenerateEvaluationForm profileId={profileId} hasConfig={config !== null} aiOn={aiOn} />
     </Card>
@@ -30,31 +36,61 @@ export function EvaluacionIA({ config, profileId, aiOn }: { config: AiConfig | n
     return (
       <div className="grid gap-5 lg:grid-cols-2">
         {generate}
-        <Card title="Pesos del CV" subtitle="O captúralos a mano: criterios que suman 100 y el umbral para avanzar">
-          <CvWeightsForm profileId={profileId} weights={[]} threshold={DEFAULT_CV_THRESHOLD} />
-        </Card>
+        {canEdit && (
+          <Card title="Pesos del CV" subtitle="O captúralos a mano: criterios que suman 100 y el umbral para avanzar">
+            <CvWeightsForm profileId={profileId} weights={[]} threshold={DEFAULT_CV_THRESHOLD} />
+          </Card>
+        )}
       </div>
     );
   }
 
   const weights = asArray<CvWeight>(config.cv_weights);
   const totalWeight = weights.reduce((s, w) => s + w.weight, 0);
-  const questions = asArray<PrefilterQuestion>(config.prefilter_questions).slice().sort((a, b) => a.order - b.order);
+  const questions = asArray<PrefilterQuestion>(config.prefilter_questions)
+    .slice()
+    .sort((a, b) => a.order - b.order);
   const minimums = asArray<PsychMinimum>(config.psych_minimums);
   const blocking = asArray<PsychMinimum>(config.psych_blocking);
 
-  const rules: { label: string; value: string; mode: "Bloqueo" | "Alerta" | null; note?: string }[] = [
+  const rules: {
+    label: string;
+    value: string;
+    mode: "Bloqueo" | "Alerta" | null;
+    note?: string;
+  }[] = [
     {
       label: "Edad",
       value: config.age_min !== null || config.age_max !== null ? `${config.age_min ?? "—"} a ${config.age_max ?? "—"} años` : "Sin regla",
       mode: config.age_min !== null || config.age_max !== null ? (config.age_is_blocking ? "Bloqueo" : "Alerta") : null,
       note: config.age_is_blocking ? "Descarta en automático. Revisar riesgo legal (LFT art. 3 y 133)." : "No descarta: el candidato cae en Requiere tu atención.",
     },
-    { label: "Traslado máximo", value: config.commute_max_min !== null ? `${config.commute_max_min} min` : "Sin regla", mode: config.commute_max_min !== null ? "Bloqueo" : null },
-    { label: "Experiencia mínima", value: config.experience_min_months !== null ? fmtMonths(config.experience_min_months) : "Sin regla", mode: config.experience_min_months !== null ? "Bloqueo" : null },
-    { label: "Expectativa de sueldo máxima", value: config.salary_expectation_max !== null ? fmtMoney(config.salary_expectation_max) : "Sin regla", mode: config.salary_expectation_max !== null ? (config.salary_is_blocking ? "Bloqueo" : "Alerta") : null },
-    { label: "Horario", value: config.schedule_text ?? "Sin regla", mode: config.requires_saturdays ? "Bloqueo" : null, note: config.requires_saturdays ? "Requiere disponibilidad en sábado." : undefined },
-    { label: "Escolaridad mínima", value: config.education_min ?? "Sin regla", mode: config.education_min ? "Alerta" : null },
+    {
+      label: "Traslado máximo",
+      value: config.commute_max_min !== null ? `${config.commute_max_min} min` : "Sin regla",
+      mode: config.commute_max_min !== null ? "Bloqueo" : null,
+    },
+    {
+      label: "Experiencia mínima",
+      value: config.experience_min_months !== null ? fmtMonths(config.experience_min_months) : "Sin regla",
+      mode: config.experience_min_months !== null ? "Bloqueo" : null,
+    },
+    {
+      label: "Expectativa de sueldo máxima",
+      value: config.salary_expectation_max !== null ? fmtMoney(config.salary_expectation_max) : "Sin regla",
+      mode: config.salary_expectation_max !== null ? (config.salary_is_blocking ? "Bloqueo" : "Alerta") : null,
+    },
+    {
+      label: "Horario",
+      value: config.schedule_text ?? "Sin regla",
+      mode: config.requires_saturdays ? "Bloqueo" : null,
+      note: config.requires_saturdays ? "Requiere disponibilidad en sábado." : undefined,
+    },
+    {
+      label: "Escolaridad mínima",
+      value: config.education_min ?? "Sin regla",
+      mode: config.education_min ? "Alerta" : null,
+    },
   ];
 
   return (
@@ -88,9 +124,11 @@ export function EvaluacionIA({ config, profileId, aiOn }: { config: AiConfig | n
           Prompt {config.prompt_version ?? "—"}
           {config.generated_at && ` · generada ${fmtDate(config.generated_at)}`} · actualizada {fmtDate(config.updated_at)}
         </p>
-        <EditDetails label="Editar reglas">
-          <PrefilterRulesForm key={config.version} profileId={profileId} config={config} />
-        </EditDetails>
+        {canEdit && (
+          <EditDetails label="Editar reglas">
+            <PrefilterRulesForm key={config.version} profileId={profileId} config={config} />
+          </EditDetails>
+        )}
       </Card>
 
       <Card
@@ -113,12 +151,14 @@ export function EvaluacionIA({ config, profileId, aiOn }: { config: AiConfig | n
         <div className="mt-4 border-t border-line pt-3">
           <Bar label="Umbral mínimo" value={config.cv_threshold} max={100} tone="leaf" />
         </div>
-        <details className="mt-4 border-t border-line pt-3">
-          <summary className="cursor-pointer text-sm font-medium text-forest">Editar pesos y umbral</summary>
-          <div className="mt-3">
-            <CvWeightsForm key={config.version} profileId={profileId} weights={weights} threshold={config.cv_threshold} />
-          </div>
-        </details>
+        {canEdit && (
+          <details className="mt-4 border-t border-line pt-3">
+            <summary className="cursor-pointer text-sm font-medium text-forest">Editar pesos y umbral</summary>
+            <div className="mt-3">
+              <CvWeightsForm key={config.version} profileId={profileId} weights={weights} threshold={config.cv_threshold} />
+            </div>
+          </details>
+        )}
       </Card>
 
       <Card title="Preguntas del prefiltro" subtitle="En el orden en que las hace el agente">
@@ -139,9 +179,11 @@ export function EvaluacionIA({ config, profileId, aiOn }: { config: AiConfig | n
             ))}
           </ol>
         )}
-        <EditDetails label="Editar preguntas">
-          <PrefilterQuestionsForm key={config.version} profileId={profileId} questions={questions} />
-        </EditDetails>
+        {canEdit && (
+          <EditDetails label="Editar preguntas">
+            <PrefilterQuestionsForm key={config.version} profileId={profileId} questions={questions} />
+          </EditDetails>
+        )}
       </Card>
 
       <Card title="Mínimos psicométricos" subtitle="Escalas de Psicotest que se comparan con el resultado">
@@ -172,9 +214,11 @@ export function EvaluacionIA({ config, profileId, aiOn }: { config: AiConfig | n
             )}
           </div>
         )}
-        <EditDetails label="Editar mínimos">
-          <PsychMinimumsForm key={config.version} profileId={profileId} minimums={minimums} blocking={blocking} />
-        </EditDetails>
+        {canEdit && (
+          <EditDetails label="Editar mínimos">
+            <PsychMinimumsForm key={config.version} profileId={profileId} minimums={minimums} blocking={blocking} />
+          </EditDetails>
+        )}
       </Card>
     </div>
   );

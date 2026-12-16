@@ -164,6 +164,33 @@ async function reportBlacklistAttempt(supabase: Awaited<ReturnType<typeof create
 
 type RegisterResult = { applicationId: string } | { error: string };
 
+const ONLY_ADMIN = "Solo un administrador lo puede reasignar o agregar a otra vacante.";
+
+/** "Den (Ventas · Telasist)" o "sin responsable (…)": a nombre de quién está una postulación. */
+function ownerLabel(r: { recruiter_name: string | null; profile_title: string | null; client_name: string | null; application_id: string | null }) {
+  const who = r.recruiter_name ?? (r.application_id ? "un administrador (sin responsable)" : "nadie todavía");
+  const where = [r.profile_title, r.client_name].filter(Boolean).join(" · ");
+  return where ? `${who} (${where})` : who;
+}
+
+/**
+ * Sin duplicados (reunión del 16 dic): el reclutador no da de alta a alguien cuyo teléfono o correo ya
+ * están registrados a nombre de otro; se le dice de quién y solo un admin lo reasigna. Sus propios
+ * candidatos sí los puede postular a otra de sus vacantes. Al admin no se le bloquea. La base tiene el
+ * mismo candado (0050, guard_duplicate_*).
+ */
+async function duplicateError(supabase: Awaited<ReturnType<typeof createClient>>, phone: string, email: string): Promise<string | null> {
+  const [byPhone, byEmail] = await Promise.all([
+    supabase.rpc("candidate_history_by_phone", { p_phone: phone }),
+    email ? supabase.rpc("candidate_history_by_email", { p_email: email, p_phone: phone }) : Promise.resolve({ data: [], error: null }),
+  ]);
+  const phoneOther = (byPhone.data ?? []).find((r) => !r.is_mine);
+  if (phoneOther) return `Este teléfono ya está registrado a nombre de ${ownerLabel(phoneOther)}. ${ONLY_ADMIN}`;
+  const emailRow = (byEmail.data ?? [])[0];
+  if (emailRow) return `Este correo ya está registrado con otro teléfono (termina en ${emailRow.phone_last4}) a nombre de ${ownerLabel(emailRow)}. ${ONLY_ADMIN}`;
+  return null;
+}
+
 /**
  * Crea (o reutiliza por teléfono) al candidato, lo postula a la vacante en etapa Nuevo, adjunta el CV y
  * encola su score. Lo comparten el alta individual y la carga masiva: misma lista negra, mismos duplicados
@@ -201,6 +228,11 @@ async function registerCandidate(session: Session, raw: Record<string, unknown>)
     return { error: blacklistMessage(session.role) };
   }
 
+  if (session.role !== "admin") {
+    const duplicate = await duplicateError(supabase, phone, d.email);
+    if (duplicate) return { error: duplicate };
+  }
+
   // El teléfono es la identidad del candidato: si ya existe se reutiliza. El reclutador no ve candidatos
   // ajenos (plan §2.3), así que el id se resuelve con una RPC que solo devuelve eso.
   const { data: existingId, error: findError } = await supabase.rpc("find_candidate_by_phone", { p_phone: phone });
@@ -212,7 +244,7 @@ async function registerCandidate(session: Session, raw: Record<string, unknown>)
     const { error } = await supabase
       .from("candidates")
       .insert({ id: candidateId, full_name: d.full_name, first_name: d.full_name.split(/\s+/)[0] ?? null, phone_e164: phone, ...details });
-    if (error) return { error: error.message };
+    if (error) return { error: error.message === "duplicate_candidate_email" ? `Este correo ya está registrado. ${ONLY_ADMIN}` : error.message };
   }
 
   // Responsable (0037): si captura un reclutador, la base lo deja a él. El admin lo elige en el select;
@@ -231,6 +263,7 @@ async function registerCandidate(session: Session, raw: Record<string, unknown>)
       await reportBlacklistAttempt(supabase, phone, d.email, d.profile_id);
       return { error: blacklistMessage(session.role) };
     }
+    if (appError.message === "duplicate_candidate_owner") return { error: `Esta persona ya está registrada a nombre de otro reclutador. ${ONLY_ADMIN}` };
     if (appError.code === "23514") return { error: "Ese responsable no trabaja esta vacante. Elige a otro o agrégalo en la vacante, pestaña Reclutadores." };
     return { error: appError.code === "42501" ? "No tienes asignada esta vacante." : appError.message };
   }

@@ -230,6 +230,8 @@ export type Database = {
           stage_changed_at: string
           start_date: string | null
           updated_at: string
+          previous_recruiter_id: string | null
+          reassigned_at: string | null
         }
         Insert: {
           agreed_salary?: number | null
@@ -278,6 +280,8 @@ export type Database = {
           stage_changed_at?: string
           start_date?: string | null
           updated_at?: string
+          previous_recruiter_id?: string | null
+          reassigned_at?: string | null
         }
         Update: {
           agreed_salary?: number | null
@@ -326,6 +330,8 @@ export type Database = {
           stage_changed_at?: string
           start_date?: string | null
           updated_at?: string
+          previous_recruiter_id?: string | null
+          reassigned_at?: string | null
         }
         Relationships: [
           {
@@ -3005,6 +3011,12 @@ export type Database = {
             | Database["public"]["Enums"]["wa_conversation_status"]
             | null
           zone: string | null
+          last_activity_at: string | null
+          previous_recruiter_id: string | null
+          previous_recruiter_name: string | null
+          reassigned_at: string | null
+          wa_last_outbound_at: string | null
+          wa_pending: boolean | null
         }
         Relationships: [
           {

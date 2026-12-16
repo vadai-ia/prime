@@ -1085,6 +1085,62 @@ order by orden;
 """
 
 
+HEAD_34 = """-- Prime HR · migración 0050 para pegar en el SQL Editor (después de 33_*.sql).
+-- Pendientes de la reunión del 16 dic: fotografía opcional en el expediente, registro de reasignados,
+-- columnas nuevas para Candidatos (pendiente de responder, última actividad, reasignado), la evaluación
+-- de la vacante (pesos, umbral, prefiltro, mínimos) solo la cambia un admin y el reclutador no puede dar
+-- de alta a alguien cuyo teléfono o correo ya está registrado a nombre de otro.
+--
+-- Correr ANTES de desplegar el código nuevo: Candidatos ya lee las columnas nuevas de v_pipeline.
+-- SE PUEDE CORRER MÁS DE UNA VEZ y no toca datos de candidatos. Al final sale un checklist: debe decir "ok".
+--
+-- Generado por scripts/build-manual.py a partir de supabase/migrations/0050.
+
+begin;
+
+"""
+
+TAIL_34 = """
+create schema if not exists supabase_migrations;
+create table if not exists supabase_migrations.schema_migrations (version text not null primary key, statements text[], name text);
+insert into supabase_migrations.schema_migrations (version, name) values
+  ('0050', 'meeting_dec16')
+on conflict (version) do nothing;
+
+commit;
+
+-- ---------------------------------------------------------------------------
+-- Checklist: todas las filas deben decir "ok". Si alguna dice FALTA, mándame la tabla.
+-- ---------------------------------------------------------------------------
+with
+  checks (orden, objeto, ok) as (
+    values
+      (1, 'fotografía reciente opcional en el expediente',
+          not exists (select 1 from public.document_types where key = 'fotografia' and required)),
+      (2, 'applications.previous_recruiter_id y reassigned_at',
+          (select count(*) from information_schema.columns where table_schema = 'public' and table_name = 'applications'
+           and column_name in ('previous_recruiter_id', 'reassigned_at')) = 2),
+      (3, 'el trigger de reasignación registra al anterior',
+          exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+                  where n.nspname = 'app' and p.proname = 'guard_application_reassign' and pg_get_functiondef(p.oid) like '%previous_recruiter_id%')),
+      (4, 'v_pipeline con pendiente de responder, última actividad y reasignado',
+          (select count(*) from information_schema.columns where table_schema = 'public' and table_name = 'v_pipeline'
+           and column_name in ('wa_last_outbound_at', 'wa_pending', 'last_activity_at', 'reassigned_at', 'previous_recruiter_id', 'previous_recruiter_name')) = 6),
+      (5, 'evaluación de la vacante: el reclutador solo la lee',
+          not exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'job_profile_ai_configs'
+                      and policyname in ('job_profile_ai_configs_insert_recruiter', 'job_profile_ai_configs_update_recruiter'))
+          and exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'job_profile_ai_configs' and policyname = 'job_profile_ai_configs_select_recruiter')),
+      (6, 'sin duplicados: candado de correo repetido (reclutador)',
+          exists (select 1 from pg_trigger where tgname = 'candidates_guard_duplicate' and tgrelid = 'public.candidates'::regclass)),
+      (7, 'sin duplicados: candado de persona de otro reclutador',
+          exists (select 1 from pg_trigger where tgname = 'applications_guard_duplicate' and tgrelid = 'public.applications'::regclass))
+  )
+select orden, objeto, case when ok then 'ok' else 'FALTA' end as estado
+from checks
+order by orden;
+"""
+
+
 HEAD_33 = """-- Prime HR · migración 0049 para pegar en el SQL Editor (después de 32_*.sql).
 -- Interruptor "Enviar correo de descarte" en Configuración → Mensajes. Arranca APAGADO: al descartar ya no
 -- sale correo hasta que un admin lo prenda.
@@ -1610,6 +1666,13 @@ TARGETS = [
         "head": HEAD_33,
         "tail": TAIL_33,
         "expected": {"column": 1},
+    },
+    {
+        "out": "34_pendientes_reunion_16dic.sql",
+        "migrations": ["0050_meeting_dec16.sql"],
+        "head": HEAD_34,
+        "tail": TAIL_34,
+        "expected": {"column": 2, "index": 1, "drop_policy": 2, "trigger": 2},
     },
 ]
 

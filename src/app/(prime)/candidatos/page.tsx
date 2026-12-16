@@ -37,9 +37,12 @@ export default async function CandidatosPage(props: PageProps<"/candidatos">) {
   const isAdmin = can(session.role, "manage_assignments");
   const ownerParam = isAdmin ? str(sp.responsable) : undefined;
   const view: "kanban" | "lista" = str(sp.view) === "lista" ? "lista" : "kanban";
+  const pendingReply = str(sp.pendientes) === "1";
+  const reassigned = str(sp.reasignados) === "1";
+  const sort: "activity" | "stage" = str(sp.orden) === "etapa" ? "stage" : "activity";
 
   const [rows, profiles, clients, staff, saved] = await Promise.all([
-    listPipeline({ profileId, clientId, stage, channel, search, discardReason, ownerId: ownerParam, includeDiscarded: stage === "discarded" }),
+    listPipeline({ profileId, clientId, stage, channel, search, discardReason, ownerId: ownerParam, pendingReply, reassigned, sort, includeDiscarded: stage === "discarded" }),
     listProfiles(),
     listClients(),
     isAdmin ? listStaff() : Promise.resolve([]),
@@ -57,6 +60,9 @@ export default async function CandidatosPage(props: PageProps<"/candidatos">) {
     if (channel) params.set("channel", channel);
     if (search) params.set("q", search);
     if (ownerId) params.set("responsable", ownerId);
+    if (pendingReply) params.set("pendientes", "1");
+    if (reassigned) params.set("reasignados", "1");
+    if (sort === "stage") params.set("orden", "etapa");
     params.set("view", v);
     return `/candidatos?${params.toString()}`;
   };
@@ -71,6 +77,9 @@ export default async function CandidatosPage(props: PageProps<"/candidatos">) {
     channel,
     q: search,
     responsable: ownerId,
+    pendientes: pendingReply ? "1" : undefined,
+    reasignados: reassigned ? "1" : undefined,
+    orden: sort === "stage" ? "etapa" : undefined,
     view: view === "lista" ? "lista" : undefined,
   });
 
@@ -125,7 +134,7 @@ export default async function CandidatosPage(props: PageProps<"/candidatos">) {
           </>
         }
       />
-      <Filters values={{ profileId, clientId, stage, discardReason, channel, search, ownerId, view }} profiles={profiles} clients={clients} recruiters={isAdmin ? recruiters : undefined} />
+      <Filters values={{ profileId, clientId, stage, discardReason, channel, search, ownerId, pendingReply, reassigned, sort, view }} profiles={profiles} clients={clients} recruiters={isAdmin ? recruiters : undefined} />
       <SavedFilters page="candidatos" path="/candidatos" items={saved.items} current={currentFilters} missing={saved.missing} />
       <PipelineView rows={rows} view={view} stageFilter={stage} showOwner={isAdmin} />
     </div>
