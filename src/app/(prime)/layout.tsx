@@ -1,6 +1,7 @@
 import { getCurrentUser, requireStaff, touchLastSeen } from "@/lib/dal";
 import { listMyNotifications } from "@/lib/queries/notifications";
 import { NotificationBell } from "@/components/layout/notification-bell";
+import { NotificationToaster } from "@/components/layout/notification-toaster";
 import { ROLE_LABELS } from "@/lib/auth/roles";
 import { cookies } from "next/headers";
 import { MobileNav } from "@/components/layout/mobile-nav";
@@ -46,6 +47,8 @@ export default async function PrimeLayout({ children }: LayoutProps<"/">) {
         />
         <main className="min-w-0 flex-1 px-4 py-6 md:px-6 md:py-8">{children}</main>
       </div>
+      {/* Una sola vez (no dentro de la campana, que se monta dos veces): avisos emergentes de notificaciones nuevas. */}
+      <NotificationToaster userId={session.userId} />
     </div>
   );
 }

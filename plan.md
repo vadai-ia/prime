@@ -1100,3 +1100,9 @@ Pedido del usuario: por ahora no avisarle al candidato cuando se le descarta.
 - Apagado: la ficha no ofrece "Avisar por correo", `setStage` no encola el correo y `sendDiscardEmail` tampoco manda uno que ya estuviera en cola. Sin la columna (falta el 33) se trata como apagado.
 - El aviso de descarte por WhatsApp sigue sin mandarse (desde el 4 dic, §12.22).
 - SQL manual: `supabase/manual/33_interruptor_correo_descarte.sql`; caso AD de `manual-sql.test.mjs`.
+
+### 12.39 Avisos emergentes de notificaciones (16 de diciembre de 2026)
+
+Pedido del usuario: además de la campana, un aviso arriba de la pantalla (a 40 px del borde) cuando llega una notificación ("WhatsApp de Ana López"), que se va solo a los 5 s (se pausa con el puntero encima), con X para cerrar y "Abrir notificación", que la marca como leída y lleva a lo que la detonó (`href`).
+
+- `src/components/layout/notification-toaster.tsx`, montado **una vez** en el layout (no dentro de la campana, que se monta dos veces). Escucha Realtime (0042) filtrado por `user_id`: el admin puede leer las de todos (0043) pero solo le salen las suyas. Inserciones y el aviso de WhatsApp que se actualiza con un mensaje nuevo (0041); marcar como leída no dispara aviso. Máximo 3 a la vez. Sin SQL nuevo.
