@@ -13,6 +13,9 @@ import { PageHeader } from "@/components/ui/page-header";
 import { ButtonLink } from "@/components/ui/button";
 import { Filters } from "@/components/pipeline/filters";
 import { PipelineView } from "@/components/pipeline/pipeline-view";
+import { SavedFilters } from "@/components/filters/saved-filters";
+import { listSavedFilters } from "@/lib/queries/saved-filters";
+import { cleanQuery } from "@/lib/saved-filters";
 
 export const metadata: Metadata = { title: "Candidatos · Prime HR Innovation" };
 
@@ -35,11 +38,12 @@ export default async function CandidatosPage(props: PageProps<"/candidatos">) {
   const ownerParam = isAdmin ? str(sp.responsable) : undefined;
   const view: "kanban" | "lista" = str(sp.view) === "lista" ? "lista" : "kanban";
 
-  const [rows, profiles, clients, staff] = await Promise.all([
+  const [rows, profiles, clients, staff, saved] = await Promise.all([
     listPipeline({ profileId, clientId, stage, channel, search, discardReason, ownerId: ownerParam, includeDiscarded: stage === "discarded" }),
     listProfiles(),
     listClients(),
     isAdmin ? listStaff() : Promise.resolve([]),
+    listSavedFilters("candidatos"),
   ]);
   const recruiters = staff.filter((s) => s.role === "recruiter").map((s) => ({ id: s.id, full_name: s.full_name || s.email }));
   const ownerId = ownerParam === NO_OWNER || recruiters.some((r) => r.id === ownerParam) ? ownerParam : undefined;
@@ -56,6 +60,19 @@ export default async function CandidatosPage(props: PageProps<"/candidatos">) {
     params.set("view", v);
     return `/candidatos?${params.toString()}`;
   };
+
+  // Filtros actuales ya validados, para guardarlos o marcar el guardado que coincide (0048). Kanban es la
+  // vista por omisión: solo cuenta la lista.
+  const currentFilters = cleanQuery("candidatos", {
+    client: clientId,
+    profile: profileId,
+    stage: discardReason ? undefined : stage,
+    motivo: discardReason,
+    channel,
+    q: search,
+    responsable: ownerId,
+    view: view === "lista" ? "lista" : undefined,
+  });
 
   // Exporta lo mismo que se ve en pantalla: mismos filtros y, sin etapa elegida, sin los descartados
   const exportParams = new URLSearchParams(viewHref("lista").split("?")[1]);
@@ -109,6 +126,7 @@ export default async function CandidatosPage(props: PageProps<"/candidatos">) {
         }
       />
       <Filters values={{ profileId, clientId, stage, discardReason, channel, search, ownerId, view }} profiles={profiles} clients={clients} recruiters={isAdmin ? recruiters : undefined} />
+      <SavedFilters page="candidatos" path="/candidatos" items={saved.items} current={currentFilters} missing={saved.missing} />
       <PipelineView rows={rows} view={view} stageFilter={stage} showOwner={isAdmin} />
     </div>
   );
