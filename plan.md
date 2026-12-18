@@ -866,6 +866,7 @@ Decisión del usuario: no se asigna reclutador a cada persona; quien trabaja una
 - El mensaje se guarda en `wa_messages` con `sent_by = 'system'` en la conversación más reciente del candidato (o una nueva), y se ve en la ficha.
 - `runDueTasks` ya no corta cuando un lote viene incompleto: las tareas que encola el barrido corren en el mismo cron.
 - Lógica en `src/lib/whatsapp/interview-reminder.ts`. Sin migración (`scheduled_tasks.type` es texto).
+- **Desde el 18 dic 2026** (pedido de Denisse): agendar lleva dos casillas marcadas, "Avisar por WhatsApp de la entrevista" (`notify_whatsapp`) y "Avisar por email de la entrevista" (`notify_email`, solo con Outlook conectado). Sin WhatsApp no se encola la confirmación del momento; el recordatorio del día anterior a las 8:00 sale igual. Sin email el evento se crea en el calendario sin invitar al candidato (el entrevistador interno sí va). Reagendar solo muestra la de WhatsApp: el evento ya existe y Outlook avisa a quienes ya invitó. "Reagendar a esa hora" (propuesta del candidato) manda la confirmación siempre.
 
 ### 12.22 WhatsApp automático al candidato (23 de noviembre de 2026)
 

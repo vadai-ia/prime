@@ -38,6 +38,37 @@ function ModePicker({ value, onChange }: { value: InterviewMode; onChange: (m: I
   );
 }
 
+const checkClass = "h-4 w-4 rounded border-line accent-forest";
+
+/**
+ * Avisos al candidato (plan §12.21): WhatsApp de confirmación en el momento y, con Outlook conectado,
+ * la invitación del evento por correo. `email` = null: no se muestra (reagendar sigue al evento como está).
+ */
+function NotifyOptions({ email, className = "" }: { email: "on" | "no_outlook" | null; className?: string }) {
+  return (
+    <fieldset className={`flex flex-wrap gap-x-6 gap-y-2 text-sm text-ink ${className}`}>
+      <legend className="sr-only">Avisos al candidato</legend>
+      <label className="flex items-center gap-2">
+        <input name="notify_whatsapp" type="checkbox" defaultChecked className={checkClass} />
+        Avisar por WhatsApp de la entrevista
+      </label>
+      {email === "on" && (
+        <label className="flex items-center gap-2">
+          <input name="notify_email" type="checkbox" defaultChecked className={checkClass} />
+          Avisar por email de la entrevista
+        </label>
+      )}
+      {email === "no_outlook" && (
+        <label className="flex items-center gap-2 text-ink-faint" title="Conecta tu Outlook en Mi cuenta para mandar la invitación por correo">
+          <input type="checkbox" disabled className={checkClass} />
+          Avisar por email (conecta tu Outlook)
+        </label>
+      )}
+      <span className="w-full text-xs text-ink-faint">El recordatorio por WhatsApp del día anterior sale siempre.</span>
+    </fieldset>
+  );
+}
+
 const NOTES_PLACEHOLDER = "Solo las ve el equipo de Prime: qué preguntar, qué revisar, acuerdos con el cliente.";
 
 export type StaffOption = { id: string; full_name: string };
@@ -135,6 +166,7 @@ export function ScheduleInterviewForm({ applicationId, staff, currentUserId, def
           <input name="advance" type="checkbox" defaultChecked className="h-4 w-4 rounded border-line accent-forest" />
           Mover al candidato a la etapa {type === "prime" ? "Entrevista Prime" : "Entrevista con cliente"} si va antes
         </label>
+        <NotifyOptions email={outlookConnected ? "on" : "no_outlook"} className="sm:col-span-2 lg:col-span-4" />
         <div className="flex items-end justify-end">
           <button type="submit" disabled={pending} className={`${buttonPrimaryClass} mt-0 w-auto`}>
             {pending ? "Agendando…" : "Agendar"}
@@ -190,6 +222,7 @@ export function ProposedTime({
           <input type="hidden" name="time" value={time} />
           <input type="hidden" name="meeting_url" value="" />
           <input type="hidden" name="location" value={location ?? ""} />
+          <input type="hidden" name="notify_whatsapp" value="on" />
           <button type="submit" disabled={rePending || diPending} className={buttonPrimaryClass}>
             {rePending ? "Reagendando…" : "Reagendar a esa hora"}
           </button>
@@ -317,6 +350,7 @@ export function InterviewActions({ applicationId, interview: iv }: { application
               {rePending ? "Guardando…" : "Guardar nueva fecha"}
             </button>
           </div>
+          <NotifyOptions email={null} className="sm:col-span-4" />
         </form>
       )}
 

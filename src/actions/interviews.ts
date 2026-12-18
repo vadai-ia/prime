@@ -60,14 +60,15 @@ type EventDetails = { subject: string; bodyHtml: (joinUrl?: string | null) => st
 /** Asunto, cuerpo e invitados del evento. Lee candidato y vacante con la sesión del usuario (RLS). */
 async function eventDetails(
   supabase: Supabase,
-  iv: { application_id: string; type: "prime" | "client"; interviewer_user_id: string | null; owner_id: string; platform: string; location: string | null },
+  iv: { application_id: string; type: "prime" | "client"; interviewer_user_id: string | null; owner_id: string; platform: string; location: string | null; invite_candidate?: boolean },
 ): Promise<EventDetails> {
   const { data: app } = await supabase.from("applications").select("candidates!applications_candidate_id_fkey(full_name, email), job_profiles(title)").eq("id", iv.application_id).maybeSingle();
   const candidate = app?.candidates;
   const title = app?.job_profiles?.title ?? "vacante";
 
   const attendees: { email: string; name?: string | null }[] = [];
-  if (candidate?.email) attendees.push({ email: candidate.email, name: candidate.full_name });
+  // "Avisar por email" desmarcada: el evento queda en el calendario sin invitar al candidato.
+  if (candidate?.email && iv.invite_candidate !== false) attendees.push({ email: candidate.email, name: candidate.full_name });
   if (iv.interviewer_user_id && iv.interviewer_user_id !== iv.owner_id) {
     const { data: interviewer } = await supabase.from("users").select("email, full_name").eq("id", iv.interviewer_user_id).maybeSingle();
     if (interviewer?.email) attendees.push({ email: interviewer.email, name: interviewer.full_name });
@@ -99,7 +100,7 @@ async function eventDetails(
 async function createCalendarEvent(
   supabase: Supabase,
   token: string,
-  iv: { id: string; application_id: string; type: "prime" | "client"; scheduled_at: string; duration_min: number; interviewer_user_id: string | null; owner_id: string; platform: string; location: string | null },
+  iv: { id: string; application_id: string; type: "prime" | "client"; scheduled_at: string; duration_min: number; interviewer_user_id: string | null; owner_id: string; platform: string; location: string | null; invite_candidate?: boolean },
 ): Promise<{ eventId: string; joinUrl: string | null; recordingWarning?: string }> {
   const details = await eventDetails(supabase, iv);
   const teams = iv.platform === "teams";
@@ -201,6 +202,8 @@ const scheduleSchema = z.object({
   interviewer_user_id: z.string().uuid().or(z.literal("")),
   client_interviewer_name: z.string().trim().max(120),
   advance: z.boolean(),
+  notify_whatsapp: z.boolean(),
+  notify_email: z.boolean(),
   platform: mode,
   location,
   notes,
@@ -225,6 +228,8 @@ export async function scheduleInterview(_prev: InterviewActionState, formData: F
     interviewer_user_id: formData.get("interviewer_user_id") ?? "",
     client_interviewer_name: formData.get("client_interviewer_name") ?? "",
     advance: formData.get("advance") === "on",
+    notify_whatsapp: formData.get("notify_whatsapp") === "on",
+    notify_email: formData.get("notify_email") === "on",
     platform: formData.get("platform") || undefined,
     location: formData.get("location") ?? "",
     notes: formData.get("notes") ?? "",
@@ -262,6 +267,7 @@ export async function scheduleInterview(_prev: InterviewActionState, formData: F
         owner_id: session.userId,
         platform: d.platform,
         location: place,
+        invite_candidate: d.notify_email,
       });
       eventId = event.eventId;
       meetingUrl = event.joinUrl;
@@ -306,7 +312,8 @@ export async function scheduleInterview(_prev: InterviewActionState, formData: F
     const notesError = await saveNotes(supabase, interviewId, d.notes, session.userId);
     if (notesError) recordingWarning = [recordingWarning, `La entrevista quedó agendada, pero no se guardaron las notas: ${notesError}`].filter(Boolean).join(" ");
   }
-  await confirmByWhatsApp({ id: interviewId, scheduled_at: scheduledAt });
+  // "Avisar por WhatsApp" desmarcada (ya le confirmó por su cuenta): el recordatorio del día anterior sale igual.
+  if (d.notify_whatsapp) await confirmByWhatsApp({ id: interviewId, scheduled_at: scheduledAt });
   // Solo con Outlook conectado: el correo sale de su buzón
   if (eventId) await queueConfirmation(interviewId);
 
@@ -319,7 +326,7 @@ export async function scheduleInterview(_prev: InterviewActionState, formData: F
   return { ...done(application.id), warning: recordingWarning };
 }
 
-const rescheduleSchema = z.object({ application_id: z.string().uuid(), interview_id: z.string().uuid(), date, time, meeting_url: url, location });
+const rescheduleSchema = z.object({ application_id: z.string().uuid(), interview_id: z.string().uuid(), date, time, meeting_url: url, location, notify_whatsapp: z.boolean() });
 
 /** Reagendar: nueva fecha y hora (y enlace, si cambió). La entrevista vuelve a "Agendada". */
 export async function rescheduleInterview(_prev: InterviewActionState, formData: FormData): Promise<InterviewActionState> {
@@ -336,6 +343,7 @@ export async function rescheduleInterview(_prev: InterviewActionState, formData:
     time: formData.get("time"),
     meeting_url: formData.get("meeting_url") ?? "",
     location: formData.get("location") ?? "",
+    notify_whatsapp: formData.get("notify_whatsapp") === "on",
   });
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Datos no válidos" };
   const d = parsed.data;
@@ -429,7 +437,7 @@ export async function rescheduleInterview(_prev: InterviewActionState, formData:
     .maybeSingle();
   if (error) return { error: error.message };
   if (!data) return { error: "Entrevista no encontrada" };
-  await confirmByWhatsApp({ id: d.interview_id, scheduled_at: scheduledAt });
+  if (d.notify_whatsapp) await confirmByWhatsApp({ id: d.interview_id, scheduled_at: scheduledAt });
   return { ...done(d.application_id), warning };
 }
 

@@ -157,7 +157,16 @@ async function graphResponse(token: string, path: string, init: RequestInit = {}
   if (res.status === 401) throw new MicrosoftGraphError(RECONNECT, 401);
   if (!res.ok) {
     const json = (await res.json().catch(() => ({}))) as { error?: { code?: string; message?: string } };
-    if (res.status === 404) throw new MicrosoftGraphError("El evento ya no existe en Outlook (¿lo borraron desde el calendario?).", 404);
+    if (res.status === 404) {
+      const code = json.error?.code ?? "";
+      // Sin buzón de Exchange Online (cuenta sin licencia, buzón local o recién creado) Graph también responde 404.
+      if (/MailboxNotEnabledForRESTAPI|MailboxNotFound|ErrorNonExistentMailbox/i.test(code)) {
+        throw new MicrosoftGraphError(`Tu cuenta de Microsoft no tiene un buzón de Outlook en la nube disponible (${code}). Revisa con sistemas que tenga licencia de Exchange Online.`, 404);
+      }
+      // Solo es "el evento ya no existe" cuando se pidió un evento concreto.
+      if (/\/events\/[^/?]+/.test(path)) throw new MicrosoftGraphError("El evento ya no existe en Outlook (¿lo borraron desde el calendario?).", 404);
+      throw new MicrosoftGraphError(`Outlook respondió 404: ${json.error?.message || code || "recurso no encontrado"}`, 404);
+    }
     throw new MicrosoftGraphError(`Outlook respondió ${res.status}: ${json.error?.message || json.error?.code || (res.status === 503 ? "el servicio no está disponible (¿buzón recién creado?)" : "error desconocido")}`, res.status);
   }
   return res;
