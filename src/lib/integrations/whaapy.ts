@@ -163,12 +163,26 @@ export type WhaapyMessage = {
   direction: "inbound" | "outbound";
   status: string;
   sentByAi: boolean;
+  /** En el historial (dic 2026) no es una URL sino el id del archivo en Meta: usa mediaDownloadUrl. */
   mediaUrl?: string | null;
+  /** Token de 5 min para GET /messages/{id}/media; solo viene en el historial. */
+  mediaToken?: string | null;
   mediaMimeType?: string | null;
   /** Whaapy lo documenta, pero la API (dic 2026) solo manda createdAt. */
   timestamp?: string;
   createdAt: string;
 };
+
+/**
+ * URL para bajar el archivo de un mensaje del historial. El webhook manda media_url completa, pero el
+ * historial trae en mediaUrl el id de Meta y aparte un mediaToken (5 min): con eso se arma la misma URL
+ * del webhook. null si no hay manera de bajarlo.
+ */
+export function mediaDownloadUrl(m: Pick<WhaapyMessage, "id" | "mediaUrl" | "mediaToken">): string | null {
+  if (m.mediaUrl?.startsWith("https://")) return m.mediaUrl;
+  if (m.mediaToken) return `${BASE}/messages/${encodeURIComponent(m.id)}/media?token=${encodeURIComponent(m.mediaToken)}`;
+  return null;
+}
 
 /** null si Whaapy no tiene conversación con ese número. */
 export async function getConversationByPhone(phone: string): Promise<WhaapyConversation | null> {

@@ -115,10 +115,14 @@ const sentSchema = z.object({
   timestamp: z.string().nullish(),
 });
 
+const statusError = z.object({ code: z.union([z.string(), z.number()]), title: z.string(), message: z.string() }).partial();
+
 const statusSchema = z.object({
   message_id: z.string().nullish(),
   wamid: z.string().nullish(),
-  error: z.object({ code: z.union([z.string(), z.number()]), title: z.string(), message: z.string() }).partial().nullish(),
+  error: statusError.nullish(),
+  // Whaapy manda los errores de Meta como arreglo (dic 2026).
+  errors: z.array(statusError).nullish(),
 });
 
 const conversationSchema = z.object({
@@ -363,7 +367,8 @@ async function onStatus(admin: Admin, raw: unknown, next: MessageStatus): Promis
   const row = byWhaapy?.data ?? (d.wamid ? (await admin.from("wa_messages").select("id, status").eq("wamid", d.wamid).maybeSingle()).data : null);
   if (!row) return { detail: "Mensaje desconocido; se ignora" };
   if (!statusAdvances(row.status, next)) return { detail: `Sin cambio (${row.status})` };
-  const error = next === "failed" && d.error ? [d.error.code, d.error.message ?? d.error.title].filter(Boolean).join(" · ") : null;
+  const failure = d.error ?? d.errors?.[0];
+  const error = next === "failed" && failure ? [failure.code, failure.message ?? failure.title].filter(Boolean).join(" · ") : null;
   await admin
     .from("wa_messages")
     .update({ status: next, ...(d.wamid ? { wamid: d.wamid } : {}), ...(error ? { error: error.slice(0, 500) } : {}) })

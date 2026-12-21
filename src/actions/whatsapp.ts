@@ -11,6 +11,7 @@ import {
   getConversationByPhone,
   listAllMessages,
   listTemplates,
+  mediaDownloadUrl,
   renderTemplate,
   sendMedia,
   sendTemplate,
@@ -442,9 +443,9 @@ export async function syncWhatsAppConversation(applicationId: string): Promise<W
 
   // Por bloques: con cientos de ids la URL de PostgREST se pasa de largo.
   const ids = messages.map((m) => m.id);
-  const known: { id: string; whaapy_message_id: string | null; body: string | null }[] = [];
+  const known: { id: string; whaapy_message_id: string | null; body: string | null; direction: Enums<"wa_direction">; type: Enums<"wa_message_type">; media_path: string | null }[] = [];
   for (let i = 0; i < ids.length; i += 100) {
-    const { data, error } = await supabase.from("wa_messages").select("id, whaapy_message_id, body").eq("conversation_id", conv.id).in("whaapy_message_id", ids.slice(i, i + 100));
+    const { data, error } = await supabase.from("wa_messages").select("id, whaapy_message_id, body, direction, type, media_path").eq("conversation_id", conv.id).in("whaapy_message_id", ids.slice(i, i + 100));
     if (error) return { ok: false, error: error.message };
     known.push(...data);
   }
@@ -485,11 +486,12 @@ export async function syncWhatsAppConversation(applicationId: string): Promise<W
   if (lastOutbound && (!conv.last_outbound_at || conv.last_outbound_at < lastOutbound)) patch.last_outbound_at = lastOutbound;
   if (Object.keys(patch).length) await supabase.from("wa_conversations").update(patch).eq("id", conv.id);
 
-  // Archivos entrantes: a wa-media por la cola, como los del webhook.
-  const byId = new Map(missing.map((m) => [m.id, m]));
+  // Archivos entrantes: a wa-media por la cola, como los del webhook. También los que ya estaban sin
+  // archivo: antes se encolaba el id de Meta como URL y la descarga fallaba.
   const taskIds: string[] = [];
-  for (const row of inserted.rows) {
-    const url = row.whaapy_message_id ? byId.get(row.whaapy_message_id)?.mediaUrl : null;
+  for (const row of [...inserted.rows, ...known.filter((k) => !k.media_path)]) {
+    const remote = row.whaapy_message_id ? remoteById.get(row.whaapy_message_id) : undefined;
+    const url = remote ? mediaDownloadUrl(remote) : null;
     if (url && row.direction === "inbound" && MEDIA_TYPES.includes(row.type)) {
       taskIds.push(await enqueue("wa_media_fetch", { message_id: row.id, url }, { dedupeKey: `wa_media:${row.id}` }));
     }
