@@ -1085,6 +1085,48 @@ order by orden;
 """
 
 
+HEAD_35 = """-- Prime HR · migración 0051 para pegar en el SQL Editor (después de 34_*.sql).
+-- Estado general de la IA de Whaapy: apagada por un admin, el reclutador no puede encenderla en la ficha.
+--
+-- Se puede correr antes o después de desplegar: sin la tabla, la ficha se comporta como antes.
+-- SE PUEDE CORRER MÁS DE UNA VEZ: no cambia el estado que ya haya puesto un admin.
+-- Al final sale un checklist: debe decir "ok".
+--
+-- Generado por scripts/build-manual.py a partir de supabase/migrations/0051.
+
+begin;
+
+"""
+
+TAIL_35 = """
+create schema if not exists supabase_migrations;
+create table if not exists supabase_migrations.schema_migrations (version text not null primary key, statements text[], name text);
+insert into supabase_migrations.schema_migrations (version, name) values
+  ('0051', 'whaapy_ai_switch')
+on conflict (version) do nothing;
+
+commit;
+
+-- ---------------------------------------------------------------------------
+-- Checklist: todas las filas deben decir "ok". Si alguna dice FALTA, mándame la tabla.
+-- ---------------------------------------------------------------------------
+with
+  checks (orden, objeto, ok) as (
+    values
+      (1, 'tabla app_switches con RLS',
+          coalesce((select relrowsecurity from pg_class where oid = to_regclass('public.app_switches')), false)),
+      (2, 'staff lo lee y solo el admin lo cambia',
+          (select count(*) from pg_policies where schemaname = 'public' and tablename = 'app_switches'
+           and policyname in ('app_switches_select_staff', 'app_switches_update_admin')) = 2),
+      (3, 'fila de la IA de Whaapy',
+          exists (select 1 from public.app_switches where key = 'whaapy_ai'))
+  )
+select orden, objeto, case when ok then 'ok' else 'FALTA' end as estado
+from checks
+order by orden;
+"""
+
+
 HEAD_34 = """-- Prime HR · migración 0050 para pegar en el SQL Editor (después de 33_*.sql).
 -- Pendientes de la reunión del 16 dic: fotografía opcional en el expediente, registro de reasignados,
 -- columnas nuevas para Candidatos (pendiente de responder, última actividad, reasignado), la evaluación
@@ -1673,6 +1715,13 @@ TARGETS = [
         "head": HEAD_34,
         "tail": TAIL_34,
         "expected": {"column": 2, "index": 1, "drop_policy": 2, "trigger": 2},
+    },
+    {
+        "out": "35_ia_whaapy_general.sql",
+        "migrations": ["0051_whaapy_ai_switch.sql"],
+        "head": HEAD_35,
+        "tail": TAIL_35,
+        "expected": {"table": 1, "policy": 2},
     },
 ]
 

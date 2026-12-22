@@ -7,6 +7,12 @@ Escrito el 29 de octubre de 2026; actualizado el **18 de noviembre**. **Léelo p
 
 > Lista de pendientes al día: **`importante.md`**.
 
+## 22 dic: IA de Whaapy apagada en general (sin commit, sin aplicar en producción)
+
+- Si un admin la apaga en Configuración → Integraciones → Whaapy, en la ficha el botón queda deshabilitado con la explicación (plan §12.41).
+- **Correr `supabase/manual/35_ia_whaapy_general.sql`**, revisar que la llave tenga `agent:write` y dar clic una vez en "Apagar para todos" o "Encender para todos": hasta entonces está "Sin definir" y no bloquea nada.
+- Nunca probado contra Whaapy real.
+
 ## 16 dic (cierre): pendientes de la reunión con Prime (sin commit, sin aplicar en producción)
 
 - Todo lo de código de la reunión (plan §12.40): sin duplicados para el reclutador, filtro "Reasignados", "Pendientes de responder" y orden por última actividad en Candidatos, detalle obligatorio al descartar, "Ver todos" en el Tablero, enlace de Psicotest opcional y comparativo del PDF con IA, fotografía opcional, evaluación de la vacante solo admin, Reportes → Por reclutador y "Traer de Whaapy" con todo el historial.

@@ -149,6 +149,14 @@ export async function setConversationAi(conversationId: string, enabled: boolean
   await call(`/conversations/v1/${encodeURIComponent(conversationId)}/ai`, { method: "PATCH", body: { aiEnabled: enabled } });
 }
 
+/**
+ * Enciende o apaga la IA de Whaapy para todo el negocio (manda sobre la de cada conversación). Whaapy no
+ * documenta cómo leer este estado: Prime guarda el último en app_switches (0051). Scope agent:write.
+ */
+export async function setGlobalAi(enabled: boolean): Promise<void> {
+  await call("/agent/v1/toggle", { method: "POST", body: { enabled } });
+}
+
 // ---------------------------------------------------------------------------
 // Leer
 // ---------------------------------------------------------------------------

@@ -5,7 +5,7 @@ import { Pill } from "@/components/ui/pill";
 import { Avatar } from "@/components/ui/avatar";
 import { listAssignableProfiles, listUserVacancies, listUsers, type UserVacancy } from "@/lib/queries/users";
 import { listClients } from "@/lib/queries/clients";
-import { getIntegrationsStatus } from "@/lib/queries/settings";
+import { getIntegrationsStatus, getWhaapyAiGlobal } from "@/lib/queries/settings";
 import { getQueueOverview } from "@/lib/queries/tasks";
 import { listOutlookConnections } from "@/lib/queries/integrations";
 import { ButtonLink } from "@/components/ui/button";
@@ -16,6 +16,7 @@ import { ROLE_LABELS, type Role } from "@/lib/auth/roles";
 import { fmtDateTime, timeAgo } from "@/lib/format";
 import type { IntegrationStatus } from "@/lib/queries/types";
 import { TestEmailButton } from "./test-email-button";
+import { WhaapyAiSwitch } from "./whaapy-ai-switch";
 import { SimpleTable } from "../reportes/simple-table";
 import { CreateUserDialog, UserDetailDialog } from "./user-dialogs";
 import { UsersTable } from "./users-table";
@@ -51,7 +52,7 @@ function UserVacanciesCell({ role, list }: { role: Role; list: UserVacancy[] }) 
 
 export default async function ConfiguracionPage() {
   const session = await requireAdmin();
-  const [users, vacancies, profiles, clients, integrations, queue, outlook] = await Promise.all([
+  const [users, vacancies, profiles, clients, integrations, queue, outlook, whaapyAi] = await Promise.all([
     listUsers(),
     listUserVacancies(),
     listAssignableProfiles(),
@@ -59,6 +60,7 @@ export default async function ConfiguracionPage() {
     getIntegrationsStatus(),
     getQueueOverview(),
     listOutlookConnections(),
+    getWhaapyAiGlobal(),
   ]);
 
   const clientOptions = clients.map((c) => ({ id: c.id, name: c.name }));
@@ -121,6 +123,7 @@ export default async function ConfiguracionPage() {
             <p className="mt-1 text-sm text-ink-muted">{i.detail}</p>
             <p className="mt-3 border-t border-line pt-3 text-xs text-ink-faint">{NEEDS[i.key]}</p>
             {i.key === "resend" && <TestEmailButton />}
+            {i.key === "whaapy" && i.configured && <WhaapyAiSwitch state={whaapyAi} />}
           </div>
         ))}
       </div>

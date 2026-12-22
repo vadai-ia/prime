@@ -1124,3 +1124,11 @@ De la reunión del 16 dic se hizo todo lo que era código; lo de Meta, pagos e i
 - **Reportes → Por reclutador** (el reclutador ve "Mi avance"): vacantes activas, clientes, postulantes en proceso por etapa, contratados, descartados y, de los últimos 6 meses, recibidos · contratados · descartados por mes.
 - **"Traer de Whaapy" incompleto.** Solo pedía una página (100 mensajes) de una conversación, y si un mensaje ya estaba guardado en otra conversación toda la sincronización fallaba. Ahora pagina (hasta 2,000 por conversación), junta las conversaciones del número como +52 y +521 y salta los repetidos.
 - SQL manual: `supabase/manual/34_pendientes_reunion_16dic.sql`; pruebas en `scripts/rls-lite/meeting-dec16.test.mjs`, caso AE de `manual-sql.test.mjs` y `scripts/domain/psych.test.mjs`.
+
+### 12.41 IA de Whaapy apagada en general, migración 0051 (22 de diciembre de 2026)
+
+Pedido del usuario: si la IA de Whaapy está apagada para todo el negocio, que el reclutador no pueda encenderla en la ficha (no serviría) y que se le diga por qué.
+
+- Whaapy no documenta cómo **leer** el estado general, solo cambiarlo (`POST /agent/v1/toggle`, scope `agent:write`). Por eso el admin lo cambia desde Configuración → Integraciones → Whaapy, que lo aplica en Whaapy y lo guarda en `app_switches` (`whaapy_ai`). Si alguien lo mueve en el panel de Whaapy, Prime no se entera.
+- Apagada: en la ficha sale "Apagada en general", el botón queda deshabilitado (también para el admin) y `setWhatsAppAi` rechaza encenderla. Sin definir (`null`): todo sigue como antes.
+- SQL manual: `supabase/manual/35_ia_whaapy_general.sql`; pruebas en `scripts/rls-lite/app-switches.test.mjs` y caso AF de `manual-sql.test.mjs`.

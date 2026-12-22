@@ -9,6 +9,7 @@ import { whaapyEnabled } from "@/lib/integrations/whaapy";
 import { MOCK } from "@/lib/mock";
 import { waAwaitingReply } from "@/lib/wa-pending";
 import { getCurrentUser } from "@/lib/dal";
+import { getWhaapyAiGlobal } from "@/lib/queries/settings";
 import { WhatsAppComposer } from "./whatsapp-composer";
 import { WhatsAppAiToggle } from "./whatsapp-ai-toggle";
 import { WhatsAppCvButton } from "./whatsapp-cv-button";
@@ -51,6 +52,9 @@ export async function WhatsApp({ detail }: { detail: ApplicationDetail }) {
     );
   }
 
+  // Apagada por un admin para todo el negocio (0051): el botón de la IA queda deshabilitado.
+  const aiGlobalOff = composer ? (await getWhaapyAiGlobal()) === false : false;
+
   return (
     <div className="grid gap-5 lg:grid-cols-5">
       <div className="lg:col-span-3">
@@ -86,7 +90,7 @@ export async function WhatsApp({ detail }: { detail: ApplicationDetail }) {
         </div>
 
         {composer ? (
-          <WhatsAppAiToggle applicationId={detail.application.id} paused={conv.ai_paused} byInbox={conv.ai_paused && !conv.paused_by} />
+          <WhatsAppAiToggle applicationId={detail.application.id} paused={conv.ai_paused} byInbox={conv.ai_paused && !conv.paused_by} globalOff={aiGlobalOff} />
         ) : (
           conv.ai_paused && (
             <div className="rounded-card border border-amber/40 bg-amber-soft px-5 py-4 text-sm">

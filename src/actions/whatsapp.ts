@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 import { z } from "zod";
-import { assertStaff, UnauthorizedError, type Session } from "@/lib/dal";
+import { assertAdmin, assertStaff, UnauthorizedError, type Session } from "@/lib/dal";
 import { createClient } from "@/lib/supabase/server";
 import type { Enums, Tables, TablesInsert } from "@/lib/db/types";
 import { MOCK, MOCK_WRITE_ERROR } from "@/lib/mock";
@@ -18,6 +18,7 @@ import {
   sendText,
   uploadMedia,
   setConversationAi,
+  setGlobalAi,
   templateVariableCount,
   whaapyEnabled,
   WhaapyError,
@@ -27,6 +28,7 @@ import {
   type WhaapyMessage,
 } from "@/lib/integrations/whaapy";
 import { MEDIA_TYPES, mapMessageType, mapStatus, windowExpiry } from "@/lib/whatsapp/ingest";
+import { getWhaapyAiGlobal } from "@/lib/queries/settings";
 import { enqueue, runTaskNow } from "@/lib/queue/run";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { uploadPrefix } from "@/lib/uploads";
@@ -157,12 +159,15 @@ async function deliver(supabase: Supabase, session: Session, conv: Conversation,
 
 /**
  * Botón de la ficha: enciende o apaga la IA de Whaapy en la conversación del candidato. RLS decide si la
- * conversación es de quien lo pide. Encenderla no sirve si la IA está apagada para todo el negocio en Whaapy.
+ * conversación es de quien lo pide. Si un admin la apagó para todo el negocio (0051) no deja encenderla: no serviría.
  */
 export async function setWhatsAppAi(applicationId: string, enabled: boolean): Promise<WhatsAppResult> {
   const session = await guard();
   if (typeof session === "string") return { ok: false, error: session };
   if (!z.string().uuid().safeParse(applicationId).success) return { ok: false, error: "Postulación no válida" };
+  if (enabled && (await getWhaapyAiGlobal()) === false) {
+    return { ok: false, error: "La IA está apagada en general: no se puede encender en una conversación. Pídele a un administrador que la encienda." };
+  }
 
   const supabase = await createClient();
   const ctx = await loadContext(supabase, applicationId);
@@ -186,6 +191,43 @@ export async function setWhatsAppAi(applicationId: string, enabled: boolean): Pr
 
   revalidatePath(`/candidatos/${applicationId}`);
   return { ok: true, detail: enabled ? "IA encendida en esta conversación" : "IA apagada en esta conversación" };
+}
+
+/** Configuración → Integraciones: enciende o apaga la IA de Whaapy para todo el negocio (0051). Solo admin. */
+export async function setWhaapyAiGlobal(enabled: boolean): Promise<WhatsAppResult> {
+  let session: Session;
+  try {
+    session = await assertAdmin();
+  } catch (e) {
+    return { ok: false, error: e instanceof UnauthorizedError ? e.message : "No autorizado" };
+  }
+  if (MOCK) return { ok: false, error: MOCK_WRITE_ERROR };
+  if (typeof enabled !== "boolean") return { ok: false, error: "Valor no válido" };
+  if (!whaapyEnabled()) return { ok: false, error: "WhatsApp no está configurado: falta WHAAPY_API_KEY en el servidor." };
+
+  // Primero se comprueba que hay dónde guardarlo, para no cambiar Whaapy sin que Prime se entere.
+  const supabase = await createClient();
+  const { data: row, error: readError } = await supabase.from("app_switches").select("key").eq("key", "whaapy_ai").maybeSingle();
+  if (readError || !row) return { ok: false, error: "Falta actualizar la base: corre supabase/manual/35_ia_whaapy_general.sql." };
+
+  try {
+    await setGlobalAi(enabled);
+  } catch (e) {
+    if (e instanceof WhaapyError && e.status === 403) return { ok: false, error: "A la llave de Whaapy le falta el permiso agent:write. Agrégalo en el panel de Whaapy e intenta de nuevo." };
+    return { ok: false, error: whaapyMessage(e) };
+  }
+
+  const { data: saved, error } = await supabase
+    .from("app_switches")
+    .update({ enabled, updated_by: session.userId, updated_at: new Date().toISOString() })
+    .eq("key", "whaapy_ai")
+    .select("key")
+    .maybeSingle();
+  if (error || !saved) return { ok: false, error: `La IA ya quedó ${enabled ? "encendida" : "apagada"} en Whaapy, pero no se pudo guardar en Prime. Intenta de nuevo.${error ? ` ${error.message}` : ""}` };
+
+  revalidatePath("/configuracion");
+  revalidatePath("/candidatos", "layout");
+  return { ok: true };
 }
 
 const textSchema = z.object({

@@ -108,6 +108,35 @@ export type Database = {
         }
         Relationships: []
       }
+      app_switches: {
+        Row: {
+          enabled: boolean | null
+          key: string
+          updated_at: string
+          updated_by: string | null
+        }
+        Insert: {
+          enabled?: boolean | null
+          key: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          enabled?: boolean | null
+          key?: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "app_switches_updated_by_fkey"
+            columns: ["updated_by"]
+            isOneToOne: false
+            referencedRelation: "users"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       application_stage_events: {
         Row: {
           actor_type: Database["public"]["Enums"]["actor_type"]

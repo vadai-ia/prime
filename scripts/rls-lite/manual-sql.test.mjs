@@ -554,5 +554,18 @@ if (OLD && existsSync(OLD)) {
   check("AE · 34 por segunda vez sigue completo", allOk(await runManual(db, MANUAL_34), 7));
 }
 
+// --- AF. 35 (estado general de la IA de Whaapy): dos veces, sin cambiar lo que puso el admin
+{
+  const db = await boot({ upTo: "0050" });
+  const MANUAL_35 = readFileSync(new URL("../../supabase/manual/35_ia_whaapy_general.sql", import.meta.url), "utf8");
+  const first = await runManual(db, MANUAL_35);
+  check("AF · 35: checklist completo", allOk(first, 3), missing(first));
+  await db.exec(`update public.app_switches set enabled = false where key = 'whaapy_ai'`);
+  const again = await errorOf(() => runManual(db, MANUAL_35));
+  check("AF · 35 por segunda vez no falla", !again, again ?? "");
+  const kept = await db.query(`select enabled from public.app_switches where key = 'whaapy_ai'`);
+  check("AF · conserva el estado", kept.rows[0]?.enabled === false, JSON.stringify(kept.rows));
+}
+
 console.log(failed() === 0 ? "\nTodas las verificaciones pasaron." : `\n${failed()} verificaciones fallaron.`);
 process.exit(failed() === 0 ? 0 : 1);

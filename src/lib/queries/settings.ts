@@ -31,6 +31,18 @@ export async function getIntegrationsStatus(): Promise<IntegrationStatus[]> {
 }
 
 /**
+ * IA de Whaapy para todo el negocio, como la dejó un admin en Configuración (0051). null = sin definir (o
+ * falta correr 35_*.sql): la ficha no bloquea nada.
+ */
+export async function getWhaapyAiGlobal(): Promise<boolean | null> {
+  if (MOCK) return null;
+  const supabase = await createClient();
+  const { data, error } = await supabase.from("app_switches").select("enabled").eq("key", "whaapy_ai").maybeSingle();
+  if (error) console.error("[whaapy] leer estado general de la IA", error.message);
+  return data?.enabled ?? null;
+}
+
+/**
  * ¿Está prendido "Enviar correo de descarte" (0049)? Lo lee cualquier staff (RLS de message_templates).
  * Si falta la columna o el texto, se trata como apagado: es lo que se pidió mientras tanto.
  */
