@@ -2,7 +2,7 @@
 // entrevistas y vacantes ya leídas y devuelven lo que pinta cada plantilla. La vista previa en
 // Reportes las llama con la sesión del usuario; el cron las llamará con service role filtrando por
 // la misma regla (CLAUDE.md, service role).
-import { CHANNEL_LABELS, INTERVIEW_TYPE_LABELS, PIPELINE_STAGES, PLATFORM_LABELS, STAGE_LABELS, type Stage } from "@/lib/labels";
+import { CHANNEL_LABELS, INTERVIEW_TYPE_LABELS, PIPELINE_STAGES, PLATFORM_LABELS, STAGE_LABELS, WITH_CLIENT_STAGES, type Stage } from "@/lib/labels";
 import type { Enums } from "@/lib/db/types";
 import type { Client, InterviewRow, PipelineRow, ProfileSummary, SourceChannel, StageCounts } from "@/lib/queries/types";
 import { attentionReason, needsAttention } from "@/lib/attention";
@@ -10,7 +10,7 @@ import { DONE_INTERVIEW, IN_PROCESS, STAGE_ORDER, countStages, dayIndex, isActiv
 import { fmtDate, fmtTime } from "@/lib/format";
 
 /** Etapas que el cliente ve (plan §2.3): desde Psicométrico. El correo diario no repite contratados. */
-export const CLIENT_DAILY_STAGES: Stage[] = ["psychometric", "documents", "client_interview"];
+export const CLIENT_DAILY_STAGES: Stage[] = ["psychometric", "documents", "client_interview", "client_response"];
 const CLIENT_VISIBLE_FROM = STAGE_ORDER.get("psychometric")!;
 
 
@@ -220,6 +220,7 @@ const dateLong = (iso: string) => new Intl.DateTimeFormat("es-MX", { timeZone: p
 export function nextStepsFor(rows: PipelineRow[]): string[] {
   const inStage = (s: Stage) => rows.filter((r) => r.stage === s);
   return [
+    ...inStage("client_response").map((r) => `Falta su respuesta sobre ${r.full_name} (${r.profile_title}): Vo.Bo. o no continuar desde el portal.`),
     ...inStage("client_interview").map((r) =>
       r.client_interview_at
         ? `Entrevista con ${r.full_name} (${r.profile_title}) el ${dateLong(r.client_interview_at)}; después, Vo.Bo. o no continuar desde el portal.`
@@ -265,7 +266,7 @@ export function buildWeeklyClient(input: {
     kpis: {
       newApplications: rows.filter((r) => inWeek(r.applied_at)).length,
       primeInterviews: interviews.filter((i) => apps.has(i.application_id) && i.type === "prime" && DONE_INTERVIEW.has(i.status) && inWeek(i.scheduled_at)).length,
-      readyForClient: rows.filter((r) => r.stage === "client_interview").length,
+      readyForClient: rows.filter((r) => r.stage && WITH_CLIENT_STAGES.includes(r.stage)).length,
       hiredWeek: hired.filter((r) => inWeek(r.hired_at)).length,
       hiredTotal: hired.length,
       openings: clientProfiles.reduce((s, p) => s + p.openings, 0),

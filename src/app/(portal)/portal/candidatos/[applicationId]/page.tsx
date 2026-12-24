@@ -6,8 +6,7 @@ import {
   DOC_STATUS_TONES,
   INTERVIEW_STATUS_LABELS,
   PSYCH_VERDICT_LABELS,
-  PSYCH_VERDICT_TONES,
-} from "@/lib/labels";
+  PSYCH_VERDICT_TONES, WITH_CLIENT_STAGES } from "@/lib/labels";
 import { fmtDate, fmtDateLong, fmtDateTime } from "@/lib/format";
 import { Avatar } from "@/components/ui/avatar";
 import { Card } from "@/components/ui/card";
@@ -116,7 +115,7 @@ export default async function PortalCandidatePage(props: PageProps<"/portal/cand
             </div>
           ) : (
             <p className="text-sm text-ink-muted">
-              {a.stage === "client_interview" ? "Prime está coordinando la fecha con tu equipo." : "Se agenda cuando el candidato complete su expediente."}
+              {a.stage === "client_response" ? "Sin fecha registrada." : a.stage === "client_interview" ? "Prime está coordinando la fecha con tu equipo." : "Se agenda cuando el candidato complete su expediente."}
             </p>
           )}
         </Card>
@@ -144,7 +143,7 @@ function DecisionPanel({ application: a }: { application: NonNullable<Awaited<Re
     );
   }
 
-  if (a.stage === "client_interview") {
+  if (a.stage && WITH_CLIENT_STAGES.includes(a.stage)) {
     return (
       <Card title="Tu decisión" subtitle="Cuando hayas entrevistado al candidato, indícanos si continúa.">
         <DecisionForm applicationId={a.application_id ?? ""} candidateName={a.full_name ?? "el candidato"} />

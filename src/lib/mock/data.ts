@@ -627,8 +627,8 @@ export const aiInsights: AiInsight[] = [
 // Derivados: vistas
 // ---------------------------------------------------------------------------
 function clientVisible(stage: Stage, from: Stage | null): boolean {
-  if (stage === "discarded") return !!from && ["psychometric", "documents", "client_interview"].includes(from);
-  return ["psychometric", "documents", "client_interview", "hired"].includes(stage);
+  if (stage === "discarded") return !!from && ["psychometric", "documents", "client_interview", "client_response"].includes(from);
+  return ["psychometric", "documents", "client_interview", "client_response", "hired"].includes(stage);
 }
 
 const latest = <T extends { created_at: string }>(rows: T[]) => rows.slice().sort((a, b) => b.created_at.localeCompare(a.created_at))[0] ?? null;

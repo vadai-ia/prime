@@ -195,6 +195,10 @@ export async function processSocialContact(admin: Admin, contactId: string, opts
       await save(admin, { ...matched, status: "blacklisted", detail: "En lista negra" });
       return { status: "blacklisted", detail: "En lista negra" };
     }
+    if (appError.message === "telasist_line_conflict") {
+      await save(admin, { ...matched, status: "already_applied", detail: "Ya se postuló a la otra vacante de TELASIST (Ventas o Retención)" });
+      return { status: "already_applied", detail: "Ya se postuló a la otra vacante de TELASIST" };
+    }
     if (appError.code === "23505") {
       await save(admin, { ...matched, status: "already_applied", detail: "Ya estaba postulado a esta vacante" });
       return { status: "already_applied", detail: "Ya estaba postulado" };

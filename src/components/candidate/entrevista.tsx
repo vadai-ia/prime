@@ -24,7 +24,7 @@ export function Entrevista({ detail, staff, currentUserId, outlookConnected }: {
   const teams = teamsTranscriptsEnabled();
   const closed = application.stage === "discarded" || application.stage === "hired";
   // pasada la entrevista Prime, lo siguiente que se agenda es la del cliente
-  const defaultType = ["documents", "client_interview"].includes(application.stage) ? "client" : "prime";
+  const defaultType = ["documents", "client_interview", "client_response"].includes(application.stage) ? "client" : "prime";
 
   return (
     <div className="space-y-5">

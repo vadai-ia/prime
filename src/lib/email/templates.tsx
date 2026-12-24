@@ -124,8 +124,8 @@ function Button({ href, children }: { href: string; children: ReactNode }) {
   );
 }
 
-const SHORT: Partial<Record<Stage, string>> = { new: "Nuevos", prefilter: "Prefiltro", cv_review: "CV", prime_interview: "Entrev.", psychometric: "Psico", documents: "Exped.", client_interview: "Cliente", hired: "Contr." };
-const TABLE_STAGES: Stage[] = ["new", "contacted", "prefilter", "cv_review", "prime_interview", "psychometric", "documents", "client_interview", "hired"];
+const SHORT: Partial<Record<Stage, string>> = { new: "Nuevos", prefilter: "Prefiltro", cv_review: "CV", prime_interview: "Entrev.", psychometric: "Psico", documents: "Exped.", client_interview: "Cliente", client_response: "Resp. cliente", hired: "Contr." };
+const TABLE_STAGES: Stage[] = ["new", "contacted", "prefilter", "cv_review", "prime_interview", "psychometric", "documents", "client_interview", "client_response", "hired"];
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 const firstName = (name: string | null | undefined) => (name ?? "").trim().split(/\s+/)[0] ?? "";
 
@@ -247,6 +247,7 @@ const CLIENT_STATUS: Partial<Record<Stage, { text: string; tone: "info" | "mint"
   psychometric: { text: "Completando psicométrico", tone: "info" },
   documents: { text: "Integrando expediente", tone: "info" },
   client_interview: { text: "Listo para entrevista con ustedes", tone: "mint" },
+  client_response: { text: "En espera de su respuesta", tone: "mint" },
 };
 
 export function dailyClientSubject(d: DailyClientData) {

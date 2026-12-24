@@ -7,7 +7,7 @@ import { listPipeline, countStages } from "./pipeline";
 import { RECRUITERS_EMBED, recruiterNames } from "./profiles";
 import type { Client, ClientDetail, ClientSummary, PipelineRow, ProfileSummary } from "./types";
 
-const IN_PROCESS = new Set(["prefilter", "cv_review", "prime_interview", "psychometric", "documents", "client_interview"]);
+const IN_PROCESS = new Set(["prefilter", "cv_review", "prime_interview", "psychometric", "documents", "client_interview", "client_response"]);
 
 function summarize(client: ClientSummary extends infer T ? Omit<T, "active_profiles" | "in_process" | "hired"> : never, profiles: { client_id: string; status: string }[], rows: PipelineRow[]): ClientSummary {
   const mine = rows.filter((r) => r.client_id === client.id);

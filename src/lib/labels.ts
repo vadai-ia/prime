@@ -13,11 +13,15 @@ export const STAGES: Stage[] = [
   "psychometric",
   "documents",
   "client_interview",
+  "client_response",
   "hired",
   "discarded",
 ];
 
 export const PIPELINE_STAGES: Stage[] = STAGES.filter((s) => s !== "discarded");
+
+/** El candidato está con el cliente: puede dar su Vo.Bo. o no continuar (client_decide_application, 0054). */
+export const WITH_CLIENT_STAGES: Stage[] = ["client_interview", "client_response"];
 
 export const STAGE_LABELS: Record<Stage, string> = {
   new: "Nuevo",
@@ -28,6 +32,7 @@ export const STAGE_LABELS: Record<Stage, string> = {
   psychometric: "Psicométrico",
   documents: "Expediente",
   client_interview: "Entrevista cliente",
+  client_response: "En espera de respuesta cliente",
   hired: "Contratado",
   discarded: "Descartado",
 };
@@ -41,6 +46,7 @@ export const STAGE_TONES: Record<Stage, Tone> = {
   psychometric: "amber",
   documents: "amber",
   client_interview: "mint",
+  client_response: "mint",
   hired: "forest",
   discarded: "danger",
 };

@@ -1132,3 +1132,22 @@ Pedido del usuario: si la IA de Whaapy está apagada para todo el negocio, que e
 - Whaapy no documenta cómo **leer** el estado general, solo cambiarlo (`POST /agent/v1/toggle`, scope `agent:write`). Por eso el admin lo cambia desde Configuración → Integraciones → Whaapy, que lo aplica en Whaapy y lo guarda en `app_switches` (`whaapy_ai`). Si alguien lo mueve en el panel de Whaapy, Prime no se entera.
 - Apagada: en la ficha sale "Apagada en general", el botón queda deshabilitado (también para el admin) y `setWhatsAppAi` rechaza encenderla. Sin definir (`null`): todo sigue como antes.
 - SQL manual: `supabase/manual/35_ia_whaapy_general.sql`; pruebas en `scripts/rls-lite/app-switches.test.mjs` y caso AF de `manual-sql.test.mjs`.
+
+### 12.42 TELASIST: Ventas o Retención, no las dos, migración 0052 (24 de diciembre de 2026)
+
+Pedido del usuario: quien ya se postuló a Ventas de TELASIST no se puede postular a Retención, ni al revés. Solo ese caso.
+
+- Candado en la base (`applications_guard_telasist`): vale para reclutador, admin, carga masiva, sugeridos y captación. Cuenta cualquier postulación, también las descartadas. Quien ya estaba en las dos no se toca.
+- Las vacantes se reconocen por cliente (TELASIST) y título ("ventas" o "retención"), en `app.telasist_line`, para que siga valiendo si se cierra una y se abre otra igual.
+- Sugeridos ya no propone a quien se postuló a la otra. En Captación queda como "Ya estaba postulado", con el motivo.
+- SQL manual: `supabase/manual/36_telasist_ventas_o_retencion.sql`; pruebas en `scripts/rls-lite/telasist-line.test.mjs` y caso AG de `manual-sql.test.mjs`.
+
+### 12.43 Etapa "En espera de respuesta cliente", migraciones 0053 y 0054 (24 de diciembre de 2026)
+
+Pedido del usuario: una columna en Candidatos entre Entrevista cliente y Contratado.
+
+- Etapa `client_response`. Se mueve a mano (arrastrar o "Avanzar a" en la ficha). Cuenta como en proceso y como estancada a los 7 días, igual que Entrevista cliente.
+- Portal: el cliente sigue viendo al candidato y puede dar Vo.Bo. o no continuar desde ella (`app.client_visible`, `client_decide_application`). Las dos etapas juntas son `WITH_CLIENT_STAGES`: "Pendientes de tu decisión", "Con cliente" y "Listos para ustedes".
+- Correos: "En espera de su respuesta" en el diario y en los próximos pasos del semanal.
+- Corregido: el embudo del reporte semanal del portal usaba números de etapa fijos, desfasados desde "Contactado" (0046).
+- SQL manual: `supabase/manual/37_etapa_respuesta_cliente.sql`; pruebas en `scripts/rls-lite/client-response.test.mjs` y caso AH de `manual-sql.test.mjs`.

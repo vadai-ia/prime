@@ -6,7 +6,7 @@ import type { PipelineRow, StageCounts } from "@/lib/queries/types";
 const TZ = process.env.APP_TIMEZONE ?? "America/Mexico_City";
 const DAY_KEY = new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit" });
 
-export const IN_PROCESS: Stage[] = ["new", "contacted", "prefilter", "cv_review", "prime_interview", "psychometric", "documents", "client_interview"];
+export const IN_PROCESS: Stage[] = ["new", "contacted", "prefilter", "cv_review", "prime_interview", "psychometric", "documents", "client_interview", "client_response"];
 
 /** Días en una etapa a partir de los cuales un candidato cuenta como estancado. */
 export const STALE_DAYS: Partial<Record<Stage, number>> = {
@@ -17,6 +17,7 @@ export const STALE_DAYS: Partial<Record<Stage, number>> = {
   psychometric: 4,
   documents: 7,
   client_interview: 7,
+  client_response: 7,
 };
 
 /** Estados de una entrevista que ya se hizo. */

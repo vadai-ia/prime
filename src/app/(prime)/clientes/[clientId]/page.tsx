@@ -22,7 +22,7 @@ const REPORT_TONES: Record<string, Tone> = { sent: "mint", pending: "info", rend
 const REPORT_STATUS: Record<string, string> = { sent: "Enviado", pending: "Pendiente", rendered: "Generado", failed: "Falló" };
 
 function inProcess(counts: StageCounts) {
-  return counts.prefilter + counts.cv_review + counts.prime_interview + counts.psychometric + counts.documents + counts.client_interview;
+  return counts.prefilter + counts.cv_review + counts.prime_interview + counts.psychometric + counts.documents + counts.client_interview + counts.client_response;
 }
 
 function Field({ label, value }: { label: string; value: React.ReactNode }) {

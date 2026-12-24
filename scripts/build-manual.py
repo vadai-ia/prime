@@ -1085,6 +1085,106 @@ order by orden;
 """
 
 
+HEAD_37 = """-- Prime HR · migraciones 0053 y 0054 para pegar en el SQL Editor (después de 36_*.sql).
+-- Etapa "En espera de respuesta cliente" entre Entrevista cliente y Contratado. El cliente la ve en su
+-- portal y puede dar su Vo.Bo. o no continuar desde ella.
+--
+-- Correr ANTES de desplegar el código nuevo: la app ya mueve candidatos a 'client_response'.
+-- SE PUEDE CORRER MÁS DE UNA VEZ y no toca datos (nadie cambia de etapa). Va en dos transacciones: la
+-- etapa tiene que existir antes de usarse. Al final sale un checklist: debe decir "ok".
+--
+-- Generado por scripts/build-manual.py a partir de supabase/migrations/0053 y 0054.
+
+begin;
+
+"""
+
+TAIL_37 = """
+create schema if not exists supabase_migrations;
+create table if not exists supabase_migrations.schema_migrations (version text not null primary key, statements text[], name text);
+insert into supabase_migrations.schema_migrations (version, name) values
+  ('0053', 'client_response_stage'),
+  ('0054', 'client_response_portal')
+on conflict (version) do nothing;
+
+commit;
+
+-- ---------------------------------------------------------------------------
+-- Checklist: todas las filas deben decir "ok". Si alguna dice FALTA, mándame la tabla.
+-- ---------------------------------------------------------------------------
+with
+  checks (orden, objeto, ok) as (
+    values
+      (1, 'etapa client_response entre client_interview y hired',
+          app.stage_order('client_response') = app.stage_order('client_interview') + 1
+          and app.stage_order('hired') = app.stage_order('client_response') + 1),
+      (2, 'el cliente la ve en su portal', app.client_visible('client_response', null) and app.client_visible('discarded', 'client_response')),
+      (3, 'el cliente puede decidir desde ella',
+          exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+                  where n.nspname = 'public' and p.proname = 'client_decide_application' and pg_get_functiondef(p.oid) like '%client_response%'))
+  )
+select orden, objeto, case when ok then 'ok' else 'FALTA' end as estado
+from checks
+order by orden;
+"""
+
+
+HEAD_36 = """-- Prime HR · migración 0052 para pegar en el SQL Editor (después de 35_*.sql).
+-- TELASIST: quien ya se postuló a Ventas no se puede postular a Retención, ni al revés. Solo ese caso.
+--
+-- Se puede correr antes o después de desplegar: el bloqueo empieza al correrlo.
+-- SE PUEDE CORRER MÁS DE UNA VEZ y no toca datos (quien ya estaba en las dos se queda igual).
+-- Al final sale un checklist: debe decir "ok". Revisa que las filas 3 y 4 digan las vacantes correctas.
+--
+-- Generado por scripts/build-manual.py a partir de supabase/migrations/0052.
+
+begin;
+
+"""
+
+TAIL_36 = """
+create schema if not exists supabase_migrations;
+create table if not exists supabase_migrations.schema_migrations (version text not null primary key, statements text[], name text);
+insert into supabase_migrations.schema_migrations (version, name) values
+  ('0052', 'telasist_sales_or_retention')
+on conflict (version) do nothing;
+
+commit;
+
+-- ---------------------------------------------------------------------------
+-- Checklist: todas las filas deben decir "ok". Si alguna dice FALTA, mándame la tabla.
+-- ---------------------------------------------------------------------------
+select orden, objeto, estado
+from (
+  select 1 as orden, 'candado Ventas o Retención de TELASIST' as objeto,
+    case when exists (select 1 from pg_trigger where tgname = 'applications_guard_telasist' and tgrelid = 'public.applications'::regclass)
+      then 'ok' else 'FALTA' end as estado
+  union all
+  select 2, 'sugeridos sin quien ya se postuló a la otra',
+    case when exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+                      where n.nspname = 'public' and p.proname = 'suggestion_pool' and pg_get_functiondef(p.oid) like '%telasist_conflict%')
+      and not has_function_privilege('authenticated', 'public.suggestion_pool(uuid, int)', 'execute')
+      then 'ok' else 'FALTA' end
+  union all
+  -- Tienen que salir las vacantes reales: si dice FALTA, el título o el cliente no coinciden y no se bloquea nada.
+  select 3, 'vacantes de Ventas: ' || coalesce(string_agg(p.title, ', '), 'ninguna'), case when count(*) > 0 then 'ok' else 'FALTA' end
+  from public.job_profiles p where app.telasist_line(p.id) = 'ventas'
+  union all
+  select 4, 'vacantes de Retención: ' || coalesce(string_agg(p.title, ', '), 'ninguna'), case when count(*) > 0 then 'ok' else 'FALTA' end
+  from public.job_profiles p where app.telasist_line(p.id) = 'retencion'
+  union all
+  -- Informativo: no se tocan.
+  select 5, 'personas que ya estaban en las dos: ' || count(*), 'ok'
+  from (
+    select a.candidate_id from public.applications a
+    where app.telasist_line(a.profile_id) is not null
+    group by a.candidate_id having count(distinct app.telasist_line(a.profile_id)) = 2
+  ) t
+) t
+order by orden;
+"""
+
+
 HEAD_35 = """-- Prime HR · migración 0051 para pegar en el SQL Editor (después de 34_*.sql).
 -- Estado general de la IA de Whaapy: apagada por un admin, el reclutador no puede encenderla en la ficha.
 --
@@ -1722,6 +1822,21 @@ TARGETS = [
         "head": HEAD_35,
         "tail": TAIL_35,
         "expected": {"table": 1, "policy": 2},
+    },
+    {
+        "out": "36_telasist_ventas_o_retencion.sql",
+        "migrations": ["0052_telasist_sales_or_retention.sql"],
+        "head": HEAD_36,
+        "tail": TAIL_36,
+        "expected": {"trigger": 1},
+    },
+    {
+        "out": "37_etapa_respuesta_cliente.sql",
+        "migrations": ["0053_client_response_stage.sql", "0054_client_response_portal.sql"],
+        "head": HEAD_37,
+        "tail": TAIL_37,
+        "expected": {},
+        "separate": True,
     },
 ]
 

@@ -128,6 +128,7 @@ export async function addSuggestion(suggestionId: string): Promise<SuggestionAct
     .single();
   if (error) {
     if (error.message === "candidate_blacklisted") return { error: "Esta persona está en la lista negra: no se puede postular." };
+    if (error.message === "telasist_line_conflict") return { error: "Esta persona ya se postuló a Ventas o Retención de TELASIST: solo puede estar en una de las dos." };
     if (error.code === "23505") return { error: "Ya está postulado a esta vacante." };
     return { error: error.message };
   }

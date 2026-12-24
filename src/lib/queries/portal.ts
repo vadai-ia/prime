@@ -2,6 +2,7 @@ import "server-only";
 import { requireClient } from "@/lib/dal";
 import { createClient } from "@/lib/supabase/server";
 import { MOCK_PIPELINE as MOCK } from "@/lib/mock";
+import { STAGES, type Stage } from "@/lib/labels";
 import * as mock from "@/lib/mock/data";
 import type { Enums } from "@/lib/db/types";
 import type { PortalApplication, PortalApplicationDetail, ReportRun, WeeklyReport } from "./types";
@@ -80,6 +81,7 @@ export async function getWeeklyReport(): Promise<WeeklyReport> {
   const advanced = apps.filter((a) => inWeek(a.stage_changed_at) && a.stage !== "hired");
   const hired = apps.filter((a) => a.stage === "hired");
   const nextSteps = [
+    ...apps.filter((a) => a.stage === "client_response").map((a) => `Falta tu respuesta sobre ${a.full_name} (${a.profile_title}): Vo.Bo. o no continuar desde el portal.`),
     ...apps.filter((a) => a.stage === "client_interview" && !a.client_interview_at).map((a) => `Agendar entrevista con ${a.full_name} (${a.profile_title}).`),
     ...apps.filter((a) => a.stage === "client_interview" && a.client_interview_at).map((a) => `Entrevista con ${a.full_name} el ${new Date(a.client_interview_at!).toLocaleDateString("es-MX", { day: "numeric", month: "long" })}; después, Vo.Bo. o no continuar desde el portal.`),
     ...apps.filter((a) => a.stage === "documents").map((a) => `${a.full_name} completa su expediente (${a.docs_validated ?? 0} de ${a.docs_required ?? 10}).`),
@@ -101,8 +103,9 @@ export async function getWeeklyReport(): Promise<WeeklyReport> {
     supabase.from("report_runs").select("*").eq("type", "weekly_client").eq("status", "sent").order("period_start", { ascending: false }).limit(1).maybeSingle(),
   ]);
   // Las vistas v_bi_* son solo staff: el portal arma el embudo desde sus propias filas.
-  const stages = ["psychometric", "documents", "client_interview", "hired"] as const;
-  const funnel = stages.map((stage, i) => ({ client_id: session.clientId, profile_id: null, profile_title: null, stage, stage_order: i + 5, applications: apps.filter((a) => (a.stage_order ?? 0) >= i + 5 && a.stage !== "discarded").length }));
+  const stages = ["psychometric", "documents", "client_interview", "client_response", "hired"] as const;
+  const order = (s: Stage) => STAGES.indexOf(s) + 1; // igual que app.stage_order()
+  const funnel = stages.map((stage) => ({ client_id: session.clientId, profile_id: null, profile_title: null, stage, stage_order: order(stage), applications: apps.filter((a) => (a.stage_order ?? 0) >= order(stage) && a.stage !== "discarded").length }));
   return { client_name: client?.name ?? "", period_start: start.toISOString(), period_end: end.toISOString(), funnel, channel: [], advanced, hired, next_steps: nextSteps, report: report ?? null };
 }
 

@@ -263,6 +263,7 @@ async function registerCandidate(session: Session, raw: Record<string, unknown>)
       await reportBlacklistAttempt(supabase, phone, d.email, d.profile_id);
       return { error: blacklistMessage(session.role) };
     }
+    if (appError.message === "telasist_line_conflict") return { error: "Esta persona ya se postuló a Ventas o Retención de TELASIST: solo puede estar en una de las dos." };
     if (appError.message === "duplicate_candidate_owner") return { error: `Esta persona ya está registrada a nombre de otro reclutador. ${ONLY_ADMIN}` };
     if (appError.code === "23514") return { error: "Ese responsable no trabaja esta vacante. Elige a otro o agrégalo en la vacante, pestaña Reclutadores." };
     return { error: appError.code === "42501" ? "No tienes asignada esta vacante." : appError.message };

@@ -39,6 +39,7 @@ const SEGMENT_CLASS: Record<Stage, string> = {
   psychometric: "bg-amber",
   documents: "bg-leaf/60",
   client_interview: "bg-leaf",
+  client_response: "bg-forest/60",
   hired: "bg-forest",
   discarded: "bg-danger",
 };

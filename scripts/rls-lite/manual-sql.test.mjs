@@ -567,5 +567,37 @@ if (OLD && existsSync(OLD)) {
   check("AF · conserva el estado", kept.rows[0]?.enabled === false, JSON.stringify(kept.rows));
 }
 
+// --- AG. 36 (TELASIST: Ventas o Retención): dos veces, sin tocar a quien ya estaba en las dos
+{
+  const db = await boot({ upTo: "0051" });
+  const MANUAL_36 = readFileSync(new URL("../../supabase/manual/36_telasist_ventas_o_retencion.sql", import.meta.url), "utf8");
+  await db.exec(`
+    insert into public.clients (id, name) values ('a0000000-0000-4000-8000-000000000009', 'TELASIST');
+    insert into public.job_profiles (id, client_id, title, status) values
+      ('b0000000-0000-4000-8000-000000000091', 'a0000000-0000-4000-8000-000000000009', 'Ejecutivo Telefónico de Ventas', 'active'),
+      ('b0000000-0000-4000-8000-000000000092', 'a0000000-0000-4000-8000-000000000009', 'Ejecutivo Telefónico de Retención', 'active');
+    insert into public.candidates (id, full_name, phone_e164) values ('c0000000-0000-4000-8000-000000000009', 'En las dos', '+525500000099');
+    insert into public.applications (candidate_id, profile_id) values
+      ('c0000000-0000-4000-8000-000000000009', 'b0000000-0000-4000-8000-000000000091'),
+      ('c0000000-0000-4000-8000-000000000009', 'b0000000-0000-4000-8000-000000000092');
+  `);
+  const first = await runManual(db, MANUAL_36);
+  check("AG · 36: checklist completo", allOk(first, 5), missing(first));
+  const again = await errorOf(() => runManual(db, MANUAL_36));
+  check("AG · 36 por segunda vez no falla", !again, again ?? "");
+  const kept = await db.query(`select count(*)::int as n from public.applications where candidate_id = 'c0000000-0000-4000-8000-000000000009'`);
+  check("AG · no toca a quien ya estaba en las dos", kept.rows[0]?.n === 2, JSON.stringify(kept.rows));
+}
+
+// --- AH. 37 (etapa En espera de respuesta cliente): dos veces
+{
+  const db = await boot({ upTo: "0052" });
+  const MANUAL_37 = readFileSync(new URL("../../supabase/manual/37_etapa_respuesta_cliente.sql", import.meta.url), "utf8");
+  const first = await runManual(db, MANUAL_37);
+  check("AH · 37: checklist completo", allOk(first, 3), missing(first));
+  const again = await errorOf(() => runManual(db, MANUAL_37));
+  check("AH · 37 por segunda vez no falla", !again, again ?? "");
+}
+
 console.log(failed() === 0 ? "\nTodas las verificaciones pasaron." : `\n${failed()} verificaciones fallaron.`);
 process.exit(failed() === 0 ? 0 : 1);

@@ -54,7 +54,7 @@ export default async function PerfilDetailPage(props: PageProps<"/perfiles/[prof
   const assignedCount = team?.recruiters.filter((r) => r.assigned).length ?? 0;
 
   const c = profile.counts;
-  const inProcess = c.prefilter + c.cv_review + c.prime_interview + c.psychometric + c.documents + c.client_interview;
+  const inProcess = c.prefilter + c.cv_review + c.prime_interview + c.psychometric + c.documents + c.client_interview + c.client_response;
   const total = inProcess + c.new + c.hired + c.discarded;
 
   return (
@@ -96,7 +96,7 @@ export default async function PerfilDetailPage(props: PageProps<"/perfiles/[prof
         <Stat label="Postulantes" value={total} />
         <Stat label="En proceso" value={inProcess} tone="forest" />
         <Stat label="Entrevista Prime" value={c.prime_interview} tone="amber" />
-        <Stat label="Con cliente" value={c.client_interview} tone="forest" />
+        <Stat label="Con cliente" value={c.client_interview + c.client_response} tone="forest" />
         <Stat label="Contratados" value={c.hired} tone="leaf" hint={`de ${profile.openings} ${profile.openings === 1 ? "plaza" : "plazas"}`} />
         <Stat label="Descartados" value={c.discarded} tone="danger" />
       </div>

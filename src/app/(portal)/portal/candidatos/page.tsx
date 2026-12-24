@@ -10,7 +10,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 
 export const metadata: Metadata = { title: "Candidatos · Portal Prime HR" };
 
-const CLIENT_STAGES: Stage[] = ["psychometric", "documents", "client_interview", "hired", "discarded"];
+const CLIENT_STAGES: Stage[] = ["psychometric", "documents", "client_interview", "client_response", "hired", "discarded"];
 
 export default async function PortalCandidatesPage(props: PageProps<"/portal/candidatos">) {
   const params = await props.searchParams;

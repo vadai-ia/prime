@@ -7,6 +7,14 @@ Escrito el 29 de octubre de 2026; actualizado el **18 de noviembre**. **Léelo p
 
 > Lista de pendientes al día: **`importante.md`**.
 
+## 24 dic: etapa "En espera de respuesta cliente" (sin commit, sin aplicar en producción)
+
+- Columna nueva entre Entrevista cliente y Contratado; el cliente la ve y decide desde ella (plan §12.43). `supabase/manual/37_etapa_respuesta_cliente.sql` corrido el 24 dic; falta desplegar.
+
+## 24 dic: TELASIST, Ventas o Retención (sin commit, SQL ya corrido, falta desplegar)
+
+- Quien ya se postuló a una de las dos no entra a la otra (plan §12.42, migración 0052). `supabase/manual/36_telasist_ventas_o_retencion.sql` corrido el 24 dic: reconoce las dos vacantes reales; 9 personas ya estaban en las dos y se quedan así.
+
 ## 22 dic: IA de Whaapy apagada en general (sin commit, sin aplicar en producción)
 
 - Si un admin la apaga en Configuración → Integraciones → Whaapy, en la ficha el botón queda deshabilitado con la explicación (plan §12.41).

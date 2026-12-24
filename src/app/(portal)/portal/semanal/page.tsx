@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { getWeeklyReport, listPortalReports } from "@/lib/queries/portal";
-import { CHANNEL_LABELS, STAGE_LABELS, type Stage } from "@/lib/labels";
+import { CHANNEL_LABELS, STAGE_LABELS, WITH_CLIENT_STAGES, type Stage } from "@/lib/labels";
 import { fmtDate, fmtDateLong, fmtDateTime } from "@/lib/format";
 import { Card } from "@/components/ui/card";
 import { Stat } from "@/components/ui/stat";
@@ -14,7 +14,7 @@ export const metadata: Metadata = { title: "Reporte semanal · Portal Prime HR" 
 export default async function WeeklyReportPage() {
   const [report, previous] = await Promise.all([getWeeklyReport(), listPortalReports("weekly_client")]);
 
-  const pending = report.advanced.filter((a) => a.stage === "client_interview").length;
+  const pending = report.advanced.filter((a) => a.stage && WITH_CLIENT_STAGES.includes(a.stage)).length;
 
   const funnel = new Map<Stage, { order: number; total: number }>();
   for (const r of report.funnel) {

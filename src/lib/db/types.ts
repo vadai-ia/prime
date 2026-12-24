@@ -3626,6 +3626,7 @@ export type Database = {
         | "psychometric"
         | "documents"
         | "client_interview"
+        | "client_response"
         | "hired"
         | "discarded"
       assignment_action: "assigned" | "unassigned"
@@ -3904,6 +3905,7 @@ export const Constants = {
         "psychometric",
         "documents",
         "client_interview",
+        "client_response",
         "hired",
         "discarded",
       ],

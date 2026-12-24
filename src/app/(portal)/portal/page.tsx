@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { listPortalApplications, listPortalProfiles } from "@/lib/queries/portal";
-import { PROFILE_STATUS_LABELS, PROFILE_STATUS_TONES } from "@/lib/labels";
+import { PROFILE_STATUS_LABELS, PROFILE_STATUS_TONES, WITH_CLIENT_STAGES } from "@/lib/labels";
 import { Clock } from "lucide-react";
 import { fmtDate, fmtTime } from "@/lib/format";
 import { Stat } from "@/components/ui/stat";
@@ -14,13 +14,13 @@ import { Coverage } from "@/components/ui/coverage";
 
 export const metadata: Metadata = { title: "Portal · Prime HR Innovation" };
 
-const IN_PROCESS = new Set(["psychometric", "documents", "client_interview"]);
+const IN_PROCESS = new Set(["psychometric", "documents", ...WITH_CLIENT_STAGES]);
 
 export default async function PortalHome() {
   const [applications, profiles] = await Promise.all([listPortalApplications(), listPortalProfiles()]);
 
   const inProcess = applications.filter((a) => a.stage && IN_PROCESS.has(a.stage));
-  const pending = applications.filter((a) => a.stage === "client_interview");
+  const pending = applications.filter((a) => a.stage && WITH_CLIENT_STAGES.includes(a.stage));
   const hired = applications.filter((a) => a.stage === "hired");
   const activeProfiles = profiles.filter((p) => p.status === "active");
   const recent = applications
@@ -78,7 +78,7 @@ export default async function PortalHome() {
               const apps = applications.filter((a) => a.profile_id === p.id);
               const hiredHere = apps.filter((a) => a.stage === "hired").length;
               const inProcessHere = apps.filter((a) => a.stage && IN_PROCESS.has(a.stage)).length;
-              const ready = apps.filter((a) => a.stage === "client_interview");
+              const ready = apps.filter((a) => a.stage && WITH_CLIENT_STAGES.includes(a.stage));
               const interviews = ready.filter((a) => a.client_interview_at && a.client_interview_at >= nowIso).sort((a, b) => (a.client_interview_at ?? "").localeCompare(b.client_interview_at ?? ""));
               return (
                 <li key={p.id} className="rounded-card border border-line bg-surface p-4 shadow-sm">

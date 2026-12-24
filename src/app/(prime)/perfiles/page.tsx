@@ -129,7 +129,7 @@ export default async function PerfilesPage(props: PageProps<"/perfiles">) {
                     <div className="flex items-center gap-3 text-xs">
                       <MiniCount label="Prefiltro" value={p.counts.prefilter} />
                       <MiniCount label="Entrevista" value={p.counts.prime_interview} />
-                      <MiniCount label="Cliente" value={p.counts.client_interview} />
+                      <MiniCount label="Cliente" value={p.counts.client_interview + p.counts.client_response} />
                       <MiniCount label="Contratados" value={p.counts.hired} highlight />
                     </div>
                   </td>
