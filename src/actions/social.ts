@@ -14,6 +14,7 @@ import { getContact, hasTag, renameContact, WhaapyError, whaapyEnabled } from "@
 import { createCandidateFromBulk } from "./candidates";
 import { whatsappToE164 } from "@/lib/domain/phone";
 import { forgetSocialContactsCache } from "@/lib/queries/social-contacts";
+import { loadPhraseContacts, type PhraseContact } from "@/lib/queries/phrase-contacts";
 
 export type SocialPhraseState = { error?: string; ok?: boolean; message?: string } | undefined;
 
@@ -63,6 +64,25 @@ export async function deleteSocialPhrase(_prev: SocialPhraseState, formData: For
 
   revalidatePath("/captacion");
   return { ok: true };
+}
+
+export type PhraseContactsResult = { error: string } | { contacts: PhraseContact[] };
+
+/** Captación: quiénes llegaron con una frase (modal "Ver candidatos"). Solo admin. */
+export async function fetchPhraseContacts(phraseId: string): Promise<PhraseContactsResult> {
+  try {
+    await assertAdmin();
+  } catch (e) {
+    return { error: e instanceof UnauthorizedError ? e.message : "No autorizado" };
+  }
+  if (MOCK_CORE) return { contacts: [] };
+  const id = z.string().uuid().safeParse(phraseId);
+  if (!id.success) return { error: "Frase no válida" };
+  try {
+    return { contacts: await loadPhraseContacts(await createClient(), id.data) };
+  } catch (e) {
+    return { error: `No se pudo leer la lista: ${e instanceof Error ? e.message : "error desconocido"}` };
+  }
 }
 
 const tagSchema = z.object({

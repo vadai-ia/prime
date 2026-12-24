@@ -17,6 +17,7 @@ import { searchDigits } from "@/lib/domain/phone";
 import { LiveSearch } from "@/components/ui/live-search";
 import { captacionQuery, loadSocialContacts, parseCaptacionFilters, todayMx, type OwnerApp } from "@/lib/queries/social-contacts";
 import { DeletePhraseButton, DeleteTagButton, GenericTagButton, PhraseForm, TabField, TagAssignButton, TagForm } from "./phrase-forms";
+import { PhraseContactsButton } from "./phrase-contacts";
 import { contactHref } from "./filters";
 
 export const maxDuration = 60;
@@ -228,7 +229,10 @@ export default async function CaptacionPage(props: { searchParams: Promise<Searc
           <span key="f" className="font-medium">&ldquo;{p.phrase}&rdquo;</span>,
           profileLabel.get(p.profile_id) ?? "—",
           fmtDate(p.created_at, { year: "numeric" }),
-          <DeletePhraseButton key="d" id={p.id} phrase={p.phrase} />,
+          <span key="a" className="inline-flex items-start justify-end gap-2">
+            <PhraseContactsButton id={p.id} phrase={p.phrase} vacancy={profileLabel.get(p.profile_id) ?? "—"} profileId={p.profile_id} />
+            <DeletePhraseButton id={p.id} phrase={p.phrase} />
+          </span>,
         ])}
         empty="Todavía no hay frases asociadas"
       />
